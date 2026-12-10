@@ -1,0 +1,284 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: TeamSpeak 6 Server on Amazon ECS Fargate with EFS persistence and NLB (UDP 9987 / TCP 30033)
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Target VPC ID
+
+  PublicSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: At least two public subnets across Availability Zones for the NLB and ECS tasks
+
+  DockerImage:
+    Type: String
+    Default: teamspeaksystems/teamspeak6-server:latest
+    Description: Official TeamSpeak 6 Server Docker image
+
+  TaskCpu:
+    Type: String
+    Default: "512"
+    AllowedValues: ["256", "512", "1024", "2048"]
+    Description: Fargate task CPU units (512 = 0.5 vCPU)
+
+  TaskMemory:
+    Type: String
+    Default: "1024"
+    AllowedValues: ["512", "1024", "2048", "4096"]
+    Description: Fargate task memory in MiB
+
+Resources:
+  # 1. Security Groups
+  NlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow TeamSpeak 6 voice (UDP 9987) and file transfer (TCP 30033) to NLB
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: udp
+          FromPort: 9987
+          ToPort: 9987
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 30033
+          ToPort: 30033
+          CidrIp: 0.0.0.0/0
+
+  EcsSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow TeamSpeak traffic from NLB to ECS task
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - SourceSecurityGroupId: !Ref NlbSecurityGroup
+          IpProtocol: udp
+          FromPort: 9987
+          ToPort: 9987
+        - SourceSecurityGroupId: !Ref NlbSecurityGroup
+          IpProtocol: tcp
+          FromPort: 30033
+          ToPort: 30033
+
+  EfsSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow NFS (TCP 2049) from ECS tasks to EFS
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - SourceSecurityGroupId: !Ref EcsSecurityGroup
+          IpProtocol: tcp
+          FromPort: 2049
+          ToPort: 2049
+
+  # 2. Persistent Storage (EFS)
+  TeamSpeakFileSystem:
+    Type: AWS::EFS::FileSystem
+    Properties:
+      Encrypted: true
+      ThroughputMode: bursting
+      FileSystemTags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-ts6-data"
+
+  TeamSpeakAccessPoint:
+    Type: AWS::EFS::AccessPoint
+    Properties:
+      FileSystemId: !Ref TeamSpeakFileSystem
+      PosixUser:
+        Uid: "9987"
+        Gid: "9987"
+      RootDirectory:
+        Path: /teamspeak6
+        CreationInfo:
+          OwnerUid: "9987"
+          OwnerGid: "9987"
+          Permissions: "0755"
+
+  EfsMountTargetA:
+    Type: AWS::EFS::MountTarget
+    Properties:
+      FileSystemId: !Ref TeamSpeakFileSystem
+      SubnetId: !Select [0, !Ref PublicSubnetIds]
+      SecurityGroups: [!Ref EfsSecurityGroup]
+
+  EfsMountTargetB:
+    Type: AWS::EFS::MountTarget
+    Properties:
+      FileSystemId: !Ref TeamSpeakFileSystem
+      SubnetId: !Select [1, !Ref PublicSubnetIds]
+      SecurityGroups: [!Ref EfsSecurityGroup]
+
+  # 3. CloudWatch Logs
+  TeamSpeakLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/ecs/${AWS::StackName}/teamspeak6"
+      RetentionInDays: 14
+
+  # 4. IAM Roles for ECS
+  EcsTaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+
+  EcsTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+
+  # 5. ECS Cluster, Task Definition, and Single-Instance Service
+  TeamSpeakCluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Sub "${AWS::StackName}-cluster"
+
+  TeamSpeakTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${AWS::StackName}-ts6-task"
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      Cpu: !Ref TaskCpu
+      Memory: !Ref TaskMemory
+      ExecutionRoleArn: !GetAtt EcsTaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt EcsTaskRole.Arn
+      Volumes:
+        - Name: tsserver-data
+          EFSVolumeConfiguration:
+            FilesystemId: !Ref TeamSpeakFileSystem
+            TransitEncryption: ENABLED
+            AuthorizationConfig:
+              AccessPointId: !Ref TeamSpeakAccessPoint
+              IAM: DISABLED
+      ContainerDefinitions:
+        - Name: teamspeak6
+          Image: !Ref DockerImage
+          Essential: true
+          Environment:
+            - Name: TSSERVER_LICENSE_ACCEPTED
+              Value: "accept"
+          PortMappings:
+            - ContainerPort: 9987
+              HostPort: 9987
+              Protocol: udp
+            - ContainerPort: 30033
+              HostPort: 30033
+              Protocol: tcp
+          MountPoints:
+            - SourceVolume: tsserver-data
+              ContainerPath: /var/tsserver
+              ReadOnly: false
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref TeamSpeakLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ts6
+
+  # 6. Network Load Balancer (UDP Voice + TCP File Transfer)
+  TeamSpeakNLB:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub "${AWS::StackName}-nlb"
+      Scheme: internet-facing
+      Type: network
+      IpAddressType: ipv4
+      Subnets: !Ref PublicSubnetIds
+      SecurityGroups: [!Ref NlbSecurityGroup]
+
+  VoiceTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub "${AWS::StackName}-voice-udp"
+      Port: 9987
+      Protocol: UDP
+      TargetType: ip
+      VpcId: !Ref VpcId
+      HealthCheckEnabled: true
+      HealthCheckProtocol: TCP
+      HealthCheckPort: "30033"
+
+  FileTransferTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub "${AWS::StackName}-files-tcp"
+      Port: 30033
+      Protocol: TCP
+      TargetType: ip
+      VpcId: !Ref VpcId
+      HealthCheckEnabled: true
+      HealthCheckProtocol: TCP
+      HealthCheckPort: "30033"
+
+  VoiceListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref TeamSpeakNLB
+      Port: 9987
+      Protocol: UDP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref VoiceTargetGroup
+
+  FileTransferListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref TeamSpeakNLB
+      Port: 30033
+      Protocol: TCP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref FileTransferTargetGroup
+
+  TeamSpeakService:
+    Type: AWS::ECS::Service
+    DependsOn:
+      - EfsMountTargetA
+      - EfsMountTargetB
+      - VoiceListener
+      - FileTransferListener
+    Properties:
+      Cluster: !Ref TeamSpeakCluster
+      ServiceName: teamspeak6-service
+      TaskDefinition: !Ref TeamSpeakTaskDefinition
+      LaunchType: FARGATE
+      DesiredCount: 1
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 0
+        MaximumPercent: 100
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          Subnets: !Ref PublicSubnetIds
+          SecurityGroups: [!Ref EcsSecurityGroup]
+      LoadBalancers:
+        - ContainerName: teamspeak6
+          ContainerPort: 9987
+          TargetGroupArn: !Ref VoiceTargetGroup
+        - ContainerName: teamspeak6
+          ContainerPort: 30033
+          TargetGroupArn: !Ref FileTransferTargetGroup
+
+Outputs:
+  ServerAddress:
+    Description: Connect your TeamSpeak 6 client to this DNS name (default port 9987)
+    Value: !GetAtt TeamSpeakNLB.DNSName
+
+  LogGroupName:
+    Description: CloudWatch Log Group containing your initial ServerAdmin privilege key
+    Value: !Ref TeamSpeakLogGroup

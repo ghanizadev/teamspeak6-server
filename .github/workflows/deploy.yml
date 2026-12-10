@@ -1,0 +1,45 @@
+name: Deploy TeamSpeak 6 to ECS
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - "infra/teamspeak6-ecs.yaml"
+      - "config/parameters.json"
+      - ".github/workflows/deploy.yml"
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+ 
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Validate CloudFormation template
+        run: |
+          aws cloudformation validate-template \
+            --template-body file://infra/teamspeak6-ecs.yaml
+
+      - name: Deploy CloudFormation stack
+        run: |
+          aws cloudformation deploy \
+            --template-file infra/teamspeak6-ecs.yaml \
+            --stack-name teamspeak6-server \
+            --capabilities CAPABILITY_IAM \
+            --no-fail-on-empty-changeset \
+            --parameter-overrides \
+              "VpcId=${{ secrets.AWS_VPC_ID }}" \
+              "PublicSubnetIds=${{ secrets.AWS_PUBLIC_SUBNET_IDS }}" \
+              file://config/parameters.json
