@@ -47,7 +47,7 @@ aws ecs execute-command \
   --command "/bin/sh"
 ```
 
-To access WebQuery from a local HTTP client, run `scripts/forward-webquery.sh` with the AWS CLI and Session Manager plugin installed and the AWS region and credentials configured. The IAM identity needs `ecs:ListTasks`, `ecs:DescribeTasks`, and permission to start an SSM session with `AWS-StartPortForwardingSession`. Keep the script running while using the client; press Ctrl+C to close the tunnel. This opens a direct SSM session rather than an ECS Exec session, and Session Manager does not log the forwarded traffic.
+To access WebQuery from a local HTTP client, run `scripts/forward-webquery.sh` (or `scripts/forward-webquery.ps1` on Windows PowerShell) with the AWS CLI and Session Manager plugin installed and the AWS region and credentials configured. The IAM identity needs `ecs:ListTasks`, `ecs:DescribeTasks`, and permission to start an SSM session with `AWS-StartPortForwardingSession`. Keep the script running while using the client; press Ctrl+C to close the tunnel. This opens a direct SSM session rather than an ECS Exec session, and Session Manager does not log the forwarded traffic.
 
 Send a `POST` to `http://127.0.0.1:10080/1/serveredit`, with `content-type: application/json`, the secret `teamspeak6-server-query-admin-api-key` as the `x-api-key` header, and a JSON body such as `{"virtualserver_name":"My Server"}`. Retrieve the key securely from Secrets Manager; reading it requires `secretsmanager:GetSecretValue`. A successful response has a status code of `0`. Do not share the key or store it in the repository.
 
