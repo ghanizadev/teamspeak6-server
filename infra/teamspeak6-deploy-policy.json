@@ -146,6 +146,7 @@
         "iam:CreateRole",
         "iam:DeleteRole",
         "iam:GetRole",
+        "iam:GetRolePolicy",
         "iam:ListRolePolicies",
         "iam:UpdateAssumeRolePolicy",
         "iam:PutRolePolicy",
