@@ -41,6 +41,7 @@ jobs:
           TS6_CONFIG_BASE64="$(base64 -w 0 config/teamspeak/tsserver.yaml)"
           TS6_SERVER_NAME="$(tr -d '\r' < config/teamspeak/server-name.txt)"
           TS6_WELCOME_MESSAGE_BASE64="$(base64 -w 0 config/teamspeak/welcome-message.txt)"
+          mapfile -t CFN_PARAMETER_OVERRIDES < <(jq -r '.[] | "\(.ParameterKey)=\(.ParameterValue)"' config/parameters.json)
           aws cloudformation deploy \
             --template-file infra/teamspeak6-ecs.yaml \
             --stack-name teamspeak6-server \
@@ -52,4 +53,4 @@ jobs:
               "TeamSpeakConfigBase64=${TS6_CONFIG_BASE64}" \
               "TeamSpeakServerName=${TS6_SERVER_NAME}" \
               "TeamSpeakWelcomeMessageBase64=${TS6_WELCOME_MESSAGE_BASE64}" \
-              file://config/parameters.json
+              "${CFN_PARAMETER_OVERRIDES[@]}"

@@ -27,19 +27,22 @@ The manual deployment must pass the repository files as CloudFormation parameter
 $configBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("config/teamspeak/tsserver.yaml"))
 $serverName = [IO.File]::ReadAllText("config/teamspeak/server-name.txt").TrimEnd([char[]]@("`r", "`n"))
 $welcomeMessageBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("config/teamspeak/welcome-message.txt"))
+$baseParameters = Get-Content -Raw "config/parameters.json" | ConvertFrom-Json
+$parameterOverrides = @(
+  "VpcId=$env:AWS_VPC_ID"
+  "PublicSubnetIds=$env:AWS_PUBLIC_SUBNET_IDS"
+  "TeamSpeakConfigBase64=$configBase64"
+  "TeamSpeakServerName=$serverName"
+  "TeamSpeakWelcomeMessageBase64=$welcomeMessageBase64"
+)
+$parameterOverrides += @($baseParameters | ForEach-Object { "$($_.ParameterKey)=$($_.ParameterValue)" })
 
 aws cloudformation deploy `
   --template-file infra/teamspeak6-ecs.yaml `
   --stack-name teamspeak6-server `
   --region $env:AWS_REGION `
   --capabilities CAPABILITY_IAM `
-  --parameter-overrides `
-    "VpcId=$env:AWS_VPC_ID" `
-    "PublicSubnetIds=$env:AWS_PUBLIC_SUBNET_IDS" `
-    "TeamSpeakConfigBase64=$configBase64" `
-    "TeamSpeakServerName=$serverName" `
-    "TeamSpeakWelcomeMessageBase64=$welcomeMessageBase64" `
-    file://config/parameters.json
+  --parameter-overrides $parameterOverrides
 ```
 
 The deployment IAM policy in `infra/teamspeak6-deploy-policy.json` includes the permissions needed to create the task execution role, query API secret, Elastic IPs, and load balancer resources.
