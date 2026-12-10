@@ -176,10 +176,17 @@
         "secretsmanager:UpdateSecret",
         "secretsmanager:PutSecretValue",
         "secretsmanager:TagResource",
-        "secretsmanager:UntagResource",
-        "secretsmanager:GetRandomPassword"
+        "secretsmanager:UntagResource"
       ],
       "Resource": "arn:aws:secretsmanager:sa-east-1:885763623365:secret:teamspeak6-server-query-admin-api-key-*"
+    },
+    {
+      "Sid": "SecretsManagerUtilityActions",
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:GetRandomPassword"
+      ],
+      "Resource": "*"
     }
   ]
 }
