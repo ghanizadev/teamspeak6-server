@@ -30,56 +30,52 @@
       "Resource": "*"
     },
     {
-      "Sid": "EcsManagement",
+      "Sid": "EcsClusterManagement",
       "Effect": "Allow",
       "Action": [
         "ecs:CreateCluster",
         "ecs:DeleteCluster",
         "ecs:DescribeClusters",
         "ecs:TagResource",
-        "ecs:UntagResource",
+        "ecs:UntagResource"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "EcsTaskDefinitionManagement",
+      "Effect": "Allow",
+      "Action": [
         "ecs:RegisterTaskDefinition",
         "ecs:DeregisterTaskDefinition",
         "ecs:DescribeTaskDefinition",
+        "ecs:ListTaskDefinitionFamilies"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "EcsServiceManagement",
+      "Effect": "Allow",
+      "Action": [
         "ecs:CreateService",
         "ecs:UpdateService",
         "ecs:DeleteService",
         "ecs:DescribeServices",
-        "ecs:ListTaskDefinitions",
-        "ecs:ListTasksForService",
-        "ecs:DescribeTasks"
+        "ecs:ListServices",
+        "ecs:ListTasksForService"
       ],
       "Resource": "*"
     },
     {
-      "Sid": "ElasticLoadBalancingManagement",
+      "Sid": "EcsTaskManagement",
       "Effect": "Allow",
       "Action": [
-        "elasticloadbalancing:CreateLoadBalancer",
-        "elasticloadbalancing:DeleteLoadBalancer",
-        "elasticloadbalancing:DescribeLoadBalancers",
-        "elasticloadbalancing:DescribeLoadBalancerAttributes",
-        "elasticloadbalancing:ModifyLoadBalancerAttributes",
-        "elasticloadbalancing:SetSecurityGroups",
-        "elasticloadbalancing:CreateTargetGroup",
-        "elasticloadbalancing:DeleteTargetGroup",
-        "elasticloadbalancing:DescribeTargetGroups",
-        "elasticloadbalancing:DescribeTargetGroupAttributes",
-        "elasticloadbalancing:ModifyTargetGroup",
-        "elasticloadbalancing:ModifyTargetGroupAttributes",
-        "elasticloadbalancing:DescribeTargetHealth",
-        "elasticloadbalancing:CreateListener",
-        "elasticloadbalancing:DeleteListener",
-        "elasticloadbalancing:DescribeListeners",
-        "elasticloadbalancing:ModifyListener",
-        "elasticloadbalancing:AddTags",
-        "elasticloadbalancing:RemoveTags",
-        "elasticloadbalancing:DescribeTags"
+        "ecs:DescribeTasks",
+        "ecs:ListTasks"
       ],
       "Resource": "*"
     },
     {
-      "Sid": "Ec2NetworkingAndSecurityGroups",
+      "Sid": "Ec2SecurityGroupManagement",
       "Effect": "Allow",
       "Action": [
         "ec2:CreateSecurityGroup",
@@ -88,47 +84,114 @@
         "ec2:AuthorizeSecurityGroupIngress",
         "ec2:RevokeSecurityGroupIngress",
         "ec2:AuthorizeSecurityGroupEgress",
-        "ec2:RevokeSecurityGroupEgress",
+        "ec2:RevokeSecurityGroupEgress"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Ec2NetworkDiscovery",
+      "Effect": "Allow",
+      "Action": [
         "ec2:DescribeVpcs",
         "ec2:DescribeSubnets",
         "ec2:DescribeAvailabilityZones",
+        "ec2:DescribeNetworkInterfaces"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Ec2ElasticIpManagement",
+      "Effect": "Allow",
+      "Action": [
         "ec2:AllocateAddress",
         "ec2:ReleaseAddress",
         "ec2:DescribeAddresses",
-        "ec2:DescribeNetworkInterfaces",
-        "ec2:CreateNetworkInterface",
-        "ec2:DeleteNetworkInterface",
         "ec2:CreateTags",
         "ec2:DeleteTags"
       ],
       "Resource": "*"
     },
     {
-      "Sid": "EfsStorageManagement",
+      "Sid": "EfsFileSystemManagement",
       "Effect": "Allow",
       "Action": [
         "elasticfilesystem:CreateFileSystem",
         "elasticfilesystem:DeleteFileSystem",
-        "elasticfilesystem:CreateAccessPoint",
-        "elasticfilesystem:DeleteAccessPoint",
-        "elasticfilesystem:DescribeAccessPoints",
         "elasticfilesystem:DescribeFileSystems",
-        "elasticfilesystem:DescribeReplicationConfigurations",
         "elasticfilesystem:UpdateFileSystem",
-        "elasticfilesystem:CreateMountTarget",
-        "elasticfilesystem:DeleteMountTarget",
-        "elasticfilesystem:DescribeMountTargets",
-        "elasticfilesystem:ModifyMountTargetSecurityGroups",
-        "elasticfilesystem:DescribeMountTargetSecurityGroups",
-        "elasticfilesystem:CreateTags",
-        "elasticfilesystem:DeleteTags",
         "elasticfilesystem:TagResource",
-        "elasticfilesystem:UntagResource"
+        "elasticfilesystem:UntagResource",
+        "elasticfilesystem:DescribeReplicationConfigurations",
+        "elasticfilesystem:CreateTags",
+        "elasticfilesystem:DeleteTags"
       ],
       "Resource": "*"
     },
     {
-      "Sid": "ServiceLinkedRoles",
+      "Sid": "EfsAccessPointManagement",
+      "Effect": "Allow",
+      "Action": [
+        "elasticfilesystem:CreateAccessPoint",
+        "elasticfilesystem:DeleteAccessPoint",
+        "elasticfilesystem:DescribeAccessPoints"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "EfsMountTargetManagement",
+      "Effect": "Allow",
+      "Action": [
+        "elasticfilesystem:CreateMountTarget",
+        "elasticfilesystem:DeleteMountTarget",
+        "elasticfilesystem:DescribeMountTargets",
+        "elasticfilesystem:ModifyMountTargetSecurityGroups",
+        "elasticfilesystem:DescribeMountTargetSecurityGroups"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "NetworkLoadBalancerManagement",
+      "Effect": "Allow",
+      "Action": [
+        "elasticloadbalancing:CreateLoadBalancer",
+        "elasticloadbalancing:DeleteLoadBalancer",
+        "elasticloadbalancing:DescribeLoadBalancers",
+        "elasticloadbalancing:DescribeLoadBalancerAttributes",
+        "elasticloadbalancing:ModifyLoadBalancerAttributes",
+        "elasticloadbalancing:SetSecurityGroups",
+        "elasticloadbalancing:AddTags",
+        "elasticloadbalancing:RemoveTags",
+        "elasticloadbalancing:DescribeTags"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "TargetGroupManagement",
+      "Effect": "Allow",
+      "Action": [
+        "elasticloadbalancing:CreateTargetGroup",
+        "elasticloadbalancing:DeleteTargetGroup",
+        "elasticloadbalancing:DescribeTargetGroups",
+        "elasticloadbalancing:DescribeTargetGroupAttributes",
+        "elasticloadbalancing:ModifyTargetGroup",
+        "elasticloadbalancing:ModifyTargetGroupAttributes",
+        "elasticloadbalancing:DescribeTargetHealth"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ListenerManagement",
+      "Effect": "Allow",
+      "Action": [
+        "elasticloadbalancing:CreateListener",
+        "elasticloadbalancing:DeleteListener",
+        "elasticloadbalancing:DescribeListeners",
+        "elasticloadbalancing:ModifyListener"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ServiceLinkedRoleCreation",
       "Effect": "Allow",
       "Action": [
         "iam:CreateServiceLinkedRole"
@@ -152,23 +215,13 @@
         "iam:PutRolePolicy",
         "iam:DeleteRolePolicy",
         "iam:TagRole",
-        "iam:UntagRole"
+        "iam:UntagRole",
+        "iam:PassRole"
       ],
       "Resource": "arn:aws:iam::885763623365:role/teamspeak6-server-*"
     },
     {
-      "Sid": "PassTeamSpeakTaskExecutionRole",
-      "Effect": "Allow",
-      "Action": "iam:PassRole",
-      "Resource": "arn:aws:iam::885763623365:role/teamspeak6-server-*",
-      "Condition": {
-        "StringEquals": {
-          "iam:PassedToService": "ecs-tasks.amazonaws.com"
-        }
-      }
-    },
-    {
-      "Sid": "TeamSpeakQuerySecretManagement",
+      "Sid": "SecretsManagerManagement",
       "Effect": "Allow",
       "Action": [
         "secretsmanager:CreateSecret",
@@ -179,7 +232,7 @@
         "secretsmanager:TagResource",
         "secretsmanager:UntagResource"
       ],
-      "Resource": "arn:aws:secretsmanager:sa-east-1:885763623365:secret:teamspeak6-server-query-admin-api-key-*"
+      "Resource": "arn:aws:secretsmanager:sa-east-1:885763623365:secret:teamspeak6-server-*"
     },
     {
       "Sid": "SecretsManagerUtilityActions",
@@ -188,8 +241,36 @@
         "secretsmanager:GetRandomPassword"
       ],
       "Resource": "*"
+    },
+    {
+      "Sid": "EcsTaskExecutionRoleInline",
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:GetSecretValue"
+      ],
+      "Resource": "arn:aws:secretsmanager:sa-east-1:885763623365:secret:teamspeak6-server-query-admin-api-key-*"
+    },
+    {
+      "Sid": "EcrImagePull",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:GetAuthorizationToken",
+        "ecr:BatchGetImage",
+        "ecr:GetDownloadUrlForLayer"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "CloudWatchLogsForEcsTasks",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents",
+        "logs:DescribeLogGroups",
+        "logs:DescribeLogStreams"
+      ],
+      "Resource": "arn:aws:logs:sa-east-1:885763623365:log-group:/ecs/teamspeak6-server*"
     }
   ]
 }
-
-
