@@ -19,6 +19,8 @@ The stack creates an internet-facing Network Load Balancer with one Elastic IP i
 
 The task stays behind the load balancer's security group. Cross-zone routing is enabled so either static address can reach the single TeamSpeak task, regardless of which subnet ECS places it in.
 
+ECS deployments stop the existing task before starting its replacement (`MinimumHealthyPercent: 0` and `MaximumPercent: 100`). Availability Zone rebalancing is disabled because it requires a higher maximum. This prevents two running service tasks from sharing the EFS data, but makes the server unavailable during deployment.
+
 ## Manual PowerShell deployment
 
 The manual deployment must pass the repository files as CloudFormation parameters and include `CAPABILITY_IAM` for the task execution role:

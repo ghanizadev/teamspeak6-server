@@ -379,10 +379,11 @@ Resources:
       TaskDefinition: !Ref TeamSpeakTaskDefinition
       LaunchType: FARGATE
       DesiredCount: 1
+      AvailabilityZoneRebalancing: DISABLED
       PlatformVersion: "1.4.0"
       DeploymentConfiguration:
         MinimumHealthyPercent: 0
-        MaximumPercent: 200
+        MaximumPercent: 100
       HealthCheckGracePeriodSeconds: 300
       NetworkConfiguration:
         AwsvpcConfiguration:
