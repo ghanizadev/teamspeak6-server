@@ -48,8 +48,8 @@ jobs:
             --no-fail-on-empty-changeset \
             --capabilities CAPABILITY_IAM \
             --parameter-overrides \
-              "VpcId=${{ secrets.AWS_VPC_ID }}" \
-              "PublicSubnetIds=${{ secrets.AWS_PUBLIC_SUBNET_IDS }}" \
+              "VpcId=${{ vars.AWS_VPC_ID }}" \
+              "PublicSubnetIds=${{ vars.AWS_PUBLIC_SUBNET_IDS }}" \
               "TeamSpeakConfigBase64=${TS6_CONFIG_BASE64}" \
               "TeamSpeakServerName=${TS6_SERVER_NAME}" \
               "TeamSpeakWelcomeMessageBase64=${TS6_WELCOME_MESSAGE_BASE64}" \
