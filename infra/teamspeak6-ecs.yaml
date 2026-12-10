@@ -158,6 +158,12 @@ Resources:
         PasswordLength: 48
         ExcludePunctuation: true
 
+  TeamSpeakLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/ecs/${AWS::StackName}-ts6"
+      RetentionInDays: 7
+
   TeamSpeakTaskExecutionRole:
     Type: AWS::IAM::Role
     Properties:
@@ -179,6 +185,15 @@ Resources:
                 Action:
                   - secretsmanager:GetSecretValue
                 Resource: !Ref TeamSpeakQueryApiKey
+        - PolicyName: PushLogsToCloudWatch
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt TeamSpeakLogGroup.Arn
 
   TeamSpeakTaskDefinition:
     Type: AWS::ECS::TaskDefinition
@@ -224,8 +239,11 @@ Resources:
             - -c
             - |
               set -eu
+              echo "[teamspeak6-startup] Extracting configuration from base64..."
               printf '%s' "$TS6_CONFIG_BASE64" | base64 -d > "$TSSERVER_CONFIG_FILE"
+              echo "[teamspeak6-startup] Configuration written to $TSSERVER_CONFIG_FILE"
               unset TS6_CONFIG_BASE64
+              echo "[teamspeak6-startup] Starting TeamSpeak 6 server..."
               exec tsserver
           PortMappings:
             - ContainerPort: 9987
@@ -236,6 +254,12 @@ Resources:
             - SourceVolume: tsserver-data
               ContainerPath: /var/tsserver
               ReadOnly: false
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref TeamSpeakLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: teamspeak6
         - Name: apply-server-settings
           Image: public.ecr.aws/docker/library/node:22-alpine
           Essential: true
@@ -248,70 +272,7 @@ Resources:
             - -c
             - |
               set -eu
-              node --input-type=module <<'NODE'
-              import { writeFile } from "node:fs/promises";
-
-              const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
-              const serverName = process.env.TS6_SERVER_NAME;
-              const welcomeMessageBase64 = process.env.TS6_WELCOME_MESSAGE_BASE64;
-              const apiKey = process.env.TSSERVER_QUERY_ADMIN_API_KEY;
-
-              if (!serverName || !welcomeMessageBase64 || !apiKey) {
-                throw new Error("The repository settings or private WebQuery key are missing.");
-              }
-
-              const welcomeMessage = Buffer.from(welcomeMessageBase64, "base64")
-                .toString("utf8")
-                .replace(/\r?\n$/, "");
-              const settings = JSON.stringify({
-                virtualserver_name: serverName,
-                virtualserver_welcomemessage: welcomeMessage,
-              });
-
-              let lastError;
-              for (let attempt = 1; attempt <= 30; attempt += 1) {
-                try {
-                  const response = await fetch("http://127.0.0.1:10080/1/serveredit", {
-                    method: "POST",
-                    headers: {
-                      "content-type": "application/json",
-                      "x-api-key": apiKey,
-                    },
-                    body: settings,
-                    signal: AbortSignal.timeout(5000),
-                  });
-
-                  const responseBody = await response.text();
-                  let result;
-                  try {
-                    result = JSON.parse(responseBody);
-                  } catch {
-                    throw new Error(`TeamSpeak WebQuery returned HTTP ${response.status} without a JSON response.`);
-                  }
-
-                  const statusCode = String(result?.status?.code ?? "");
-                  if (!response.ok || statusCode !== "0") {
-                    const message = result?.status?.message ?? `HTTP ${response.status}`;
-                    throw new Error(`TeamSpeak WebQuery rejected the settings: ${message} (code ${statusCode || "unknown"}).`);
-                  }
-
-                  await writeFile("/tmp/ts6-config-applier-ready", "ready\n");
-                  console.log("Applied repository-managed TeamSpeak server name and welcome message.");
-                  process.exit(0);
-                } catch (error) {
-                  lastError = error;
-                  if (attempt < 30) {
-                    await delay(2000);
-                  }
-                }
-              }
-
-              console.error("Could not apply TeamSpeak server settings after 30 attempts.");
-              if (lastError instanceof Error) {
-                console.error(lastError.message);
-              }
-              process.exit(1);
-              NODE
+              node --input-type=module /scripts/apply-server-settings.mjs
               exec sleep infinity
           HealthCheck:
             Command:
@@ -329,6 +290,12 @@ Resources:
           Secrets:
             - Name: TSSERVER_QUERY_ADMIN_API_KEY
               ValueFrom: !Ref TeamSpeakQueryApiKey
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref TeamSpeakLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: apply-server-settings
 
   TeamSpeakNLB:
     Type: AWS::ElasticLoadBalancingV2::LoadBalancer
