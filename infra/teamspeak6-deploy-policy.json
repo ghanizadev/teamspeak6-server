@@ -44,7 +44,10 @@
         "ecs:CreateService",
         "ecs:UpdateService",
         "ecs:DeleteService",
-        "ecs:DescribeServices"
+        "ecs:DescribeServices",
+        "ecs:ListTaskDefinitions",
+        "ecs:ListTasksForService",
+        "ecs:DescribeTasks"
       ],
       "Resource": "*"
     },
@@ -173,9 +176,12 @@
         "secretsmanager:UpdateSecret",
         "secretsmanager:PutSecretValue",
         "secretsmanager:TagResource",
-        "secretsmanager:UntagResource"
+        "secretsmanager:UntagResource",
+        "secretsmanager:GetRandomPassword"
       ],
       "Resource": "arn:aws:secretsmanager:sa-east-1:885763623365:secret:teamspeak6-server-query-admin-api-key-*"
     }
   ]
 }
+
+
