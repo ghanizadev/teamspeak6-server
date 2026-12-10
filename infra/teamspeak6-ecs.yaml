@@ -290,45 +290,7 @@ Resources:
               awslogs-group: !Ref TeamSpeakLogGroup
               awslogs-region: !Ref AWS::Region
               awslogs-stream-prefix: teamspeak6
-        # - Name: apply-server-settings
-        #   Image: public.ecr.aws/docker/library/node:22-alpine
-        #   Essential: true
-        #   DependsOn:
-        #     - ContainerName: teamspeak6
-        #       Condition: START
-        #   EntryPoint:
-        #     - /bin/sh
-        #   Command:
-        #     - -c
-        #     - |
-        #       set -eu
-        #       node --input-type=module -e 'import { gunzipSync } from "node:zlib"; await import("data:text/javascript;base64," + gunzipSync(Buffer.from(process.env.TS6_SETTINGS_SCRIPT_GZIP_BASE64, "base64")).toString("base64"));'
-        #       exec sleep infinity
-        #   HealthCheck:
-        #     Command:
-        #       - CMD-SHELL
-        #       - test -f /tmp/ts6-config-applier-ready
-        #     Interval: 5
-        #     Timeout: 3
-        #     Retries: 3
-        #     StartPeriod: 300
-        #   Environment:
-        #     - Name: TS6_SERVER_NAME
-        #       Value: !Ref TeamSpeakServerName
-        #     - Name: TS6_WELCOME_MESSAGE_BASE64
-        #       Value: !Ref TeamSpeakWelcomeMessageBase64
-        #     - Name: TS6_SETTINGS_SCRIPT_GZIP_BASE64
-        #       Value: !Ref TeamSpeakSettingsScriptGzipBase64
-        #   Secrets:
-        #     - Name: TSSERVER_QUERY_ADMIN_API_KEY
-        #       ValueFrom: !Ref TeamSpeakQueryApiKey
-        #   LogConfiguration:
-        #     LogDriver: awslogs
-        #     Options:
-        #       awslogs-group: !Ref TeamSpeakLogGroup
-        #       awslogs-region: !Ref AWS::Region
-        #       awslogs-stream-prefix: apply-server-settings
-
+              
   TeamSpeakNLB:
     Type: AWS::ElasticLoadBalancingV2::LoadBalancer
     Properties:
