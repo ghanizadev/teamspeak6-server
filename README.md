@@ -76,6 +76,20 @@ To create a server-group privilege key, send a `POST` to `http://127.0.0.1:10080
 
 Replace `tokenid1` with the ID of the server group to grant. On success, the response includes the generated token. Keep it private.
 
+## Music bot sidecar (TS6 Roadie)
+
+The task can run the [TS6 Roadie](https://github.com/knkwebservices/ts6-roadie) music bot as a second container named `roadie`. It connects to the server on `127.0.0.1:9987` as a normal voice client, so it needs no query access.
+
+- `bot/Dockerfile` builds the image (Roadie version and yt-dlp version are build arguments). `bot/config.json` is baked into the image.
+- The deploy workflow builds and pushes the image to the ECR repository `teamspeak6-server-roadie`, creating the repository if it does not exist. The tag is the git hash of the `bot/` folder, so the image is rebuilt only when something in `bot/` changes. The deployment identity needs ECR permissions to create the repository and push images.
+- The container is not essential and has a restart policy: if the bot crashes, ECS restarts only the bot and the TeamSpeak server keeps running. Any change in `bot/` still replaces the whole task, which briefly takes the server offline.
+- Bot data (`identity.json`, playlists, state) is stored on the existing EFS file system under `/roadie`. Keep `identity.json`: it is the bot's TeamSpeak account.
+- Leave the `RoadieImage` parameter empty to run the task without the bot.
+
+After the bot joins, give it a server group with `i_channel_join_power`, `i_client_talk_power` and `i_channel_subscribe_power`. Add your TeamSpeak unique ID (send `!whoami` to the bot) to `admins` in `bot/config.json`.
+
+YouTube often blocks downloads from AWS addresses ("Sign in to confirm you're not a bot"). Radio streams are not affected. Fixing YouTube needs a cookies file from a throwaway Google account, which must never be committed.
+
 ## Recovering from deleted target groups
 
 If a stack update is rolled back to a template without load balancers, ECS can retain references to target groups that CloudFormation subsequently deletes. The ECS console then shows target-health errors even though the task is running. Check the stack events and compare the target group ARNs in the ECS service with the existing target groups before using this recovery procedure.

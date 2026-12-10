@@ -43,6 +43,14 @@ Parameters:
     Type: String
     Description: Base64-encoded gzip-compressed settings applier script
 
+  RoadieImage:
+    Type: String
+    Default: ""
+    Description: ECR image URI of the TS6 Roadie music bot sidecar (bot/config.json is baked into it). Leave empty to run without the bot.
+
+Conditions:
+  HasRoadie: !Not [!Equals [!Ref RoadieImage, ""]]
+
 Resources:
   TeamSpeakNlbSecurityGroup:
     Type: AWS::EC2::SecurityGroup
@@ -114,6 +122,20 @@ Resources:
         CreationInfo:
           OwnerUid: "9987"
           OwnerGid: "9987"
+          Permissions: "0750"
+
+  RoadieAccessPoint:
+    Type: AWS::EFS::AccessPoint
+    Properties:
+      FileSystemId: !Ref TeamSpeakFileSystem
+      PosixUser:
+        Uid: "1000"
+        Gid: "1000"
+      RootDirectory:
+        Path: /roadie
+        CreationInfo:
+          OwnerUid: "1000"
+          OwnerGid: "1000"
           Permissions: "0750"
 
   EfsMountTargetA:
@@ -198,6 +220,20 @@ Resources:
                   - logs:CreateLogStream
                   - logs:PutLogEvents
                 Resource: !GetAtt TeamSpeakLogGroup.Arn
+        - PolicyName: PullRoadieImage
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                Resource: !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${AWS::StackName}-roadie"
 
   TeamSpeakExecTaskRole:
     Type: AWS::IAM::Role
@@ -242,6 +278,13 @@ Resources:
             TransitEncryption: ENABLED
             AuthorizationConfig:
               AccessPointId: !Ref TeamSpeakAccessPoint
+              IAM: DISABLED
+        - Name: roadie-data
+          EFSVolumeConfiguration:
+            FilesystemId: !Ref TeamSpeakFileSystem
+            TransitEncryption: ENABLED
+            AuthorizationConfig:
+              AccessPointId: !Ref RoadieAccessPoint
               IAM: DISABLED
       ContainerDefinitions:
         - Name: teamspeak6
@@ -290,7 +333,35 @@ Resources:
               awslogs-group: !Ref TeamSpeakLogGroup
               awslogs-region: !Ref AWS::Region
               awslogs-stream-prefix: teamspeak6
-              
+        - !If
+          - HasRoadie
+          # Music bot sidecar. Not essential: if it crashes, ECS restarts only this container
+          # and the TeamSpeak server keeps running. It shares the task network, so it joins
+          # the server on 127.0.0.1 without going through the load balancer.
+          - Name: roadie
+            Image: !Ref RoadieImage
+            Essential: false
+            DependsOn:
+              - ContainerName: teamspeak6
+                Condition: START
+            RestartPolicy:
+              Enabled: true
+              RestartAttemptPeriod: 60
+            Environment:
+              - Name: TSBOT_DATA
+                Value: /data
+            MountPoints:
+              - SourceVolume: roadie-data
+                ContainerPath: /data
+                ReadOnly: false
+            LogConfiguration:
+              LogDriver: awslogs
+              Options:
+                awslogs-group: !Ref TeamSpeakLogGroup
+                awslogs-region: !Ref AWS::Region
+                awslogs-stream-prefix: roadie
+          - !Ref AWS::NoValue
+
   TeamSpeakNLB:
     Type: AWS::ElasticLoadBalancingV2::LoadBalancer
     Properties:
