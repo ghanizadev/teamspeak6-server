@@ -1,0 +1,192 @@
+{
+  "configVersion": 1,
+  "server": {
+    "address": "127.0.0.1:9987",
+    "password": "",
+    "nickname": "Roadie",
+    "homeChannel": "Default Channel",
+    "homeChannelPassword": "",
+    "identityLevel": 10
+  },
+  "prefix": "!",
+  "admins": [],
+  "privilegeKey": "",
+  "cogs": [
+    "core",
+    "audio",
+    "avatar",
+    "playlists",
+    "voteskip"
+  ],
+  "logLevel": "info",
+  "avatar": {
+    "file": "",
+    "applyOnConnect": true
+  },
+  "playlists": {
+    "maxPlaylists": 50,
+    "maxTracks": 100
+  },
+  "servertools": {
+    "notify": {
+      "enabled": false,
+      "rules": [],
+      "message": "Heads up: {name} just joined \"{channel}\".",
+      "cooldownSeconds": 120
+    },
+    "liveNames": {
+      "enabled": false,
+      "channels": [],
+      "updateSeconds": 60
+    },
+    "seen": {
+      "enabled": true,
+      "keepDays": 365
+    }
+  },
+  "rooms": {
+    "enabled": false,
+    "creatorChannel": "Create a Room",
+    "parentChannel": "",
+    "nameTemplate": "{name}'s Room",
+    "deleteDelaySeconds": 60,
+    "ownerChannelGroup": 5,
+    "cooldownSeconds": 30,
+    "maxRooms": 25
+  },
+  "grouptools": {
+    "ranks": {
+      "enabled": false,
+      "rules": [],
+      "replaceLower": true,
+      "countAway": false,
+      "ignoreChannels": [
+        "AFK Room"
+      ],
+      "exemptGroups": []
+    },
+    "protect": {
+      "enabled": false,
+      "mode": "warn",
+      "groups": []
+    }
+  },
+  "events": {
+    "enabled": true,
+    "whoCanAdd": "admins",
+    "remindMinutes": 60,
+    "pokeGoing": true,
+    "maxEvents": 50,
+    "postTo": "channel"
+  },
+  "announcements": {
+    "enabled": false,
+    "everyMinutes": 60,
+    "messages": [],
+    "postTo": "channel"
+  },
+  "nickfilter": {
+    "enabled": false,
+    "words": [],
+    "action": "warn",
+    "moveChannel": "AFK Room",
+    "graceSeconds": 60,
+    "exemptGroups": []
+  },
+  "tts": {
+    "engine": "windows",
+    "voice": "",
+    "rate": 0,
+    "volume": 80,
+    "piperPath": "piper",
+    "piperModel": "",
+    "maxChars": 250,
+    "cooldownSeconds": 3,
+    "allowedGroups": [],
+    "sayName": true,
+    "music": "pause"
+  },
+  "voteskip": {
+    "threshold": 0.5
+  },
+  "web": {
+    "host": "127.0.0.1",
+    "port": 8787,
+    "codeMinutes": 5,
+    "sessionHours": 12,
+    "publicUrl": "",
+    "widget": {
+      "enabled": false,
+      "showNames": true,
+      "origins": []
+    }
+  },
+  "steam": {
+    "enabled": false,
+    "apiKey": "",
+    "pollSeconds": 120,
+    "players": []
+  },
+  "analytics": {
+    "enabled": false,
+    "pollSeconds": 300
+  },
+  "twitch": {
+    "enabled": false,
+    "clientId": "",
+    "clientSecret": "",
+    "pollSeconds": 120,
+    "channels": []
+  },
+  "community": {
+    "afk": {
+      "enabled": false,
+      "channel": "AFK Room",
+      "minutes": 30,
+      "warnSeconds": 60,
+      "checkSeconds": 30,
+      "exemptGroups": [],
+      "ignoreChannels": []
+    },
+    "welcome": {
+      "enabled": false,
+      "message": "Welcome, {name}! I'm the music bot. Send me a private message saying !help to see what I can do.",
+      "cooldownSeconds": 60
+    }
+  },
+  "permissions": {
+    "commands": {}
+  },
+  "follow": {
+    "idleReturnSeconds": 120,
+    "aloneLeaveSeconds": 60
+  },
+  "audio": {
+    "defaultVolume": 50,
+    "bitrate": 64000,
+    "codec": 5,
+    "maxQueue": 50,
+    "maxPlaylistItems": 25,
+    "maxTrackMinutes": 180,
+    "announceNowPlaying": true,
+    "radioNowPlaying": true,
+    "announceRadioTitles": false,
+    "ffmpegPath": "ffmpeg",
+    "ytdlpPath": "/opt/yt-dlp/yt-dlp",
+    "ytdlpExtraArgs": [
+      "--js-runtimes",
+      "node"
+    ],
+    "maxQueuePerUser": 0,
+    "blockedWords": [],
+    "autoDj": {
+      "enabled": false,
+      "source": ""
+    },
+    "stayInChannel": false,
+    "radioRetries": 3,
+    "radioRetrySeconds": 2,
+    "radioFallback": "",
+    "healthCheckHours": 12
+  }
+}
