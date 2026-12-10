@@ -267,10 +267,17 @@
         "logs:CreateLogGroup",
         "logs:CreateLogStream",
         "logs:PutLogEvents",
-        "logs:DescribeLogGroups",
-        "logs:DescribeLogStreams"
+        "logs:DescribeLogStreams",
+        "logs:DeleteLogGroup",
+        "logs:PutRetentionPolicy"
       ],
       "Resource": "arn:aws:logs:sa-east-1:885763623365:log-group:/ecs/teamspeak6-server*"
+    },
+    {
+      "Sid": "CloudWatchLogGroupDiscovery",
+      "Effect": "Allow",
+      "Action": "logs:DescribeLogGroups",
+      "Resource": "*"
     }
   ]
 }

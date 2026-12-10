@@ -4,12 +4,12 @@
 
 `config/teamspeak/tsserver.yaml` controls TeamSpeak process settings such as ports. The task writes it to `/var/tsserver/tsserver.yaml` before starting the server.
 
-Virtual server settings are managed separately:
+Virtual server settings are configured separately, but are not currently applied automatically because the `apply-server-settings` container is commented out:
 
-- Edit `config/teamspeak/server-name.txt` to change the name shown in TeamSpeak.
-- Edit `config/teamspeak/welcome-message.txt` to change the message clients see when they connect. Use plain text or TeamSpeak formatting tags such as `[b]bold[/b]`; Markdown syntax is not rendered by TeamSpeak.
+- `config/teamspeak/server-name.txt` contains the name shown in TeamSpeak.
+- `config/teamspeak/welcome-message.txt` contains the message clients see when they connect. Use plain text or TeamSpeak formatting tags such as `[b]bold[/b]`; Markdown syntax is not rendered by TeamSpeak.
 
-On each deployment, an internal task container applies these values through TeamSpeak WebQuery after the server starts. WebQuery listens only on the task's loopback interface and is not exposed through the security group. Its generated API key is kept in AWS Secrets Manager. Changes made in the TeamSpeak client will be replaced by the repository values on the next deployment.
+If re-enabled, the internal task container applies these values through TeamSpeak WebQuery after the server starts, replacing changes made in the TeamSpeak client on the next deployment. The deployment passes `scripts/apply-server-settings.mjs` to the container as a gzip-compressed, base64-encoded CloudFormation parameter (at most 4096 characters); the stock Node image does not contain repository files. WebQuery listens only on the task's loopback interface and is not exposed through the security group. Its generated API key is kept in AWS Secrets Manager.
 
 Keep credentials and other secrets out of the configuration files. Base64 is only used to pass the welcome message safely through CloudFormation; it is not encryption.
 
@@ -27,6 +27,19 @@ The manual deployment must pass the repository files as CloudFormation parameter
 $configBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("config/teamspeak/tsserver.yaml"))
 $serverName = [IO.File]::ReadAllText("config/teamspeak/server-name.txt").TrimEnd([char[]]@("`r", "`n"))
 $welcomeMessageBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("config/teamspeak/welcome-message.txt"))
+$scriptBytes = [IO.File]::ReadAllBytes("scripts/apply-server-settings.mjs")
+$compressedScript = [IO.MemoryStream]::new()
+$gzip = [IO.Compression.GZipStream]::new($compressedScript, [IO.Compression.CompressionMode]::Compress, $true)
+try {
+  $gzip.Write($scriptBytes, 0, $scriptBytes.Length)
+} finally {
+  $gzip.Dispose()
+}
+$settingsScriptGzipBase64 = [Convert]::ToBase64String($compressedScript.ToArray())
+$compressedScript.Dispose()
+if ($settingsScriptGzipBase64.Length -eq 0 -or $settingsScriptGzipBase64.Length -gt 4096) {
+  throw "Compressed settings applier script must encode to between 1 and 4096 characters"
+}
 $baseParameters = Get-Content -Raw "config/parameters.json" | ConvertFrom-Json
 $parameterOverrides = @(
   "VpcId=$env:AWS_VPC_ID"
@@ -34,6 +47,7 @@ $parameterOverrides = @(
   "TeamSpeakConfigBase64=$configBase64"
   "TeamSpeakServerName=$serverName"
   "TeamSpeakWelcomeMessageBase64=$welcomeMessageBase64"
+  "TeamSpeakSettingsScriptGzipBase64=$settingsScriptGzipBase64"
 )
 $parameterOverrides += @($baseParameters | ForEach-Object { "$($_.ParameterKey)=$($_.ParameterValue)" })
 
@@ -46,3 +60,4 @@ aws cloudformation deploy `
 ```
 
 The deployment IAM policy in `infra/teamspeak6-deploy-policy.json` includes the permissions needed to create the task execution role, query API secret, Elastic IPs, and load balancer resources.
+Apply policy changes to the IAM identity used for deployment before rerunning a deployment; updating this file does not update IAM automatically.

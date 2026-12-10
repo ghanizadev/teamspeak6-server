@@ -42,6 +42,11 @@ jobs:
           TS6_CONFIG_BASE64="$(base64 -w 0 config/teamspeak/tsserver.yaml)"
           TS6_SERVER_NAME="$(tr -d '\r' < config/teamspeak/server-name.txt)"
           TS6_WELCOME_MESSAGE_BASE64="$(base64 -w 0 config/teamspeak/welcome-message.txt)"
+          TS6_SETTINGS_SCRIPT_GZIP_BASE64="$(gzip -n -c scripts/apply-server-settings.mjs | base64 -w 0)"
+          if (( ${#TS6_SETTINGS_SCRIPT_GZIP_BASE64} == 0 || ${#TS6_SETTINGS_SCRIPT_GZIP_BASE64} > 4096 )); then
+            echo "Compressed settings applier script must encode to between 1 and 4096 characters" >&2
+            exit 1
+          fi
           mapfile -t CFN_PARAMETER_OVERRIDES < <(jq -r '.[] | "\(.ParameterKey)=\(.ParameterValue)"' config/parameters.json)
           aws cloudformation deploy \
             --template-file infra/teamspeak6-ecs.yaml \
@@ -54,4 +59,5 @@ jobs:
               "TeamSpeakConfigBase64=${TS6_CONFIG_BASE64}" \
               "TeamSpeakServerName=${TS6_SERVER_NAME}" \
               "TeamSpeakWelcomeMessageBase64=${TS6_WELCOME_MESSAGE_BASE64}" \
+              "TeamSpeakSettingsScriptGzipBase64=${TS6_SETTINGS_SCRIPT_GZIP_BASE64}" \
               "${CFN_PARAMETER_OVERRIDES[@]}"

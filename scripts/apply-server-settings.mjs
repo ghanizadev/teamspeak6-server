@@ -82,4 +82,4 @@ console.error("[apply-server-settings] ✗ FATAL: Could not apply TeamSpeak serv
 if (lastError instanceof Error) {
     console.error(`[apply-server-settings] Last error: ${lastError.message}`);
 }
-// process.exit(1);
+process.exit(1);
