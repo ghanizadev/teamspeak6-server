@@ -1,25 +1,25 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: TeamSpeak 6 Server on Amazon ECS Fargate with EFS persistence and NLB (UDP 9987 / TCP 30033)
+Description: TeamSpeak 6 server on Amazon ECS Fargate with EFS persistence and static Network Load Balancer IPs
 
 Parameters:
   VpcId:
     Type: AWS::EC2::VPC::Id
-    Description: Target VPC ID
+    Description: VPC for the Fargate task
 
   PublicSubnetIds:
     Type: List<AWS::EC2::Subnet::Id>
-    Description: At least two public subnets across Availability Zones for the NLB and ECS tasks
+    Description: At least two public subnets in different Availability Zones with a route to an internet gateway
 
   DockerImage:
     Type: String
     Default: teamspeaksystems/teamspeak6-server:latest
-    Description: Official TeamSpeak 6 Server Docker image
+    Description: TeamSpeak 6 Server Docker image
 
   TaskCpu:
     Type: String
     Default: "512"
     AllowedValues: ["256", "512", "1024", "2048"]
-    Description: Fargate task CPU units (512 = 0.5 vCPU)
+    Description: Fargate task CPU units
 
   TaskMemory:
     Type: String
@@ -27,12 +27,23 @@ Parameters:
     AllowedValues: ["512", "1024", "2048", "4096"]
     Description: Fargate task memory in MiB
 
+  TeamSpeakConfigBase64:
+    Type: String
+    Description: Base64-encoded contents of config/teamspeak/tsserver.yaml
+
+  TeamSpeakServerName:
+    Type: String
+    Description: Virtual server name from config/teamspeak/server-name.txt
+
+  TeamSpeakWelcomeMessageBase64:
+    Type: String
+    Description: Base64-encoded contents of config/teamspeak/welcome-message.txt
+
 Resources:
-  # 1. Security Groups
-  NlbSecurityGroup:
+  TeamSpeakNlbSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Allow TeamSpeak 6 voice (UDP 9987) and file transfer (TCP 30033) to NLB
+      GroupDescription: Allow public TeamSpeak voice and file transfer traffic to the load balancer
       VpcId: !Ref VpcId
       SecurityGroupIngress:
         - IpProtocol: udp
@@ -43,36 +54,43 @@ Resources:
           FromPort: 30033
           ToPort: 30033
           CidrIp: 0.0.0.0/0
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
 
-  EcsSecurityGroup:
+  TeamSpeakSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Allow TeamSpeak traffic from NLB to ECS task
+      GroupDescription: Allow TeamSpeak traffic only from the load balancer
       VpcId: !Ref VpcId
       SecurityGroupIngress:
-        - SourceSecurityGroupId: !Ref NlbSecurityGroup
+        - SourceSecurityGroupId: !Ref TeamSpeakNlbSecurityGroup
           IpProtocol: udp
           FromPort: 9987
           ToPort: 9987
-        - SourceSecurityGroupId: !Ref NlbSecurityGroup
+        - SourceSecurityGroupId: !Ref TeamSpeakNlbSecurityGroup
           IpProtocol: tcp
           FromPort: 30033
           ToPort: 30033
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
 
   EfsSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Allow NFS (TCP 2049) from ECS tasks to EFS
+      GroupDescription: Allow NFS from the TeamSpeak task
       VpcId: !Ref VpcId
       SecurityGroupIngress:
-        - SourceSecurityGroupId: !Ref EcsSecurityGroup
+        - SourceSecurityGroupId: !Ref TeamSpeakSecurityGroup
           IpProtocol: tcp
           FromPort: 2049
           ToPort: 2049
 
-  # 2. Persistent Storage (EFS)
   TeamSpeakFileSystem:
     Type: AWS::EFS::FileSystem
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Encrypted: true
       ThroughputMode: bursting
@@ -92,59 +110,75 @@ Resources:
         CreationInfo:
           OwnerUid: "9987"
           OwnerGid: "9987"
-          Permissions: "0755"
+          Permissions: "0750"
 
   EfsMountTargetA:
     Type: AWS::EFS::MountTarget
     Properties:
       FileSystemId: !Ref TeamSpeakFileSystem
       SubnetId: !Select [0, !Ref PublicSubnetIds]
-      SecurityGroups: [!Ref EfsSecurityGroup]
+      SecurityGroups:
+        - !Ref EfsSecurityGroup
 
   EfsMountTargetB:
     Type: AWS::EFS::MountTarget
     Properties:
       FileSystemId: !Ref TeamSpeakFileSystem
       SubnetId: !Select [1, !Ref PublicSubnetIds]
-      SecurityGroups: [!Ref EfsSecurityGroup]
+      SecurityGroups:
+        - !Ref EfsSecurityGroup
 
-  # 3. CloudWatch Logs
-  TeamSpeakLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub "/ecs/${AWS::StackName}/teamspeak6"
-      RetentionInDays: 14
-
-  # 4. IAM Roles for ECS
-  EcsTaskExecutionRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Principal:
-              Service: ecs-tasks.amazonaws.com
-            Action: sts:AssumeRole
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
-
-  EcsTaskRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Principal:
-              Service: ecs-tasks.amazonaws.com
-            Action: sts:AssumeRole
-
-  # 5. ECS Cluster, Task Definition, and Single-Instance Service
   TeamSpeakCluster:
     Type: AWS::ECS::Cluster
     Properties:
       ClusterName: !Sub "${AWS::StackName}-cluster"
+
+  TeamSpeakNlbEipA:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-nlb-eip-a"
+
+  TeamSpeakNlbEipB:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-nlb-eip-b"
+
+  TeamSpeakQueryApiKey:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub "${AWS::StackName}-query-admin-api-key"
+      Description: !Sub "Private TeamSpeak WebQuery key for ${AWS::StackName} configuration updates"
+      GenerateSecretString:
+        PasswordLength: 48
+        ExcludePunctuation: true
+
+  TeamSpeakTaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - ecs-tasks.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      Policies:
+        - PolicyName: ReadTeamSpeakQueryApiKey
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                Resource: !Ref TeamSpeakQueryApiKey
 
   TeamSpeakTaskDefinition:
     Type: AWS::ECS::TaskDefinition
@@ -155,8 +189,7 @@ Resources:
         - FARGATE
       Cpu: !Ref TaskCpu
       Memory: !Ref TaskMemory
-      ExecutionRoleArn: !GetAtt EcsTaskExecutionRole.Arn
-      TaskRoleArn: !GetAtt EcsTaskRole.Arn
+      ExecutionRoleArn: !GetAtt TeamSpeakTaskExecutionRole.Arn
       Volumes:
         - Name: tsserver-data
           EFSVolumeConfiguration:
@@ -172,25 +205,131 @@ Resources:
           Environment:
             - Name: TSSERVER_LICENSE_ACCEPTED
               Value: "accept"
+            - Name: TSSERVER_CONFIG_FILE
+              Value: /var/tsserver/tsserver.yaml
+            - Name: TS6_CONFIG_BASE64
+              Value: !Ref TeamSpeakConfigBase64
+            - Name: TSSERVER_QUERY_HTTP_ENABLED
+              Value: "1"
+            - Name: TSSERVER_QUERY_HTTP_IP
+              Value: 127.0.0.1
+            - Name: TSSERVER_QUERY_HTTP_ALLOW_GUEST
+              Value: "0"
+          Secrets:
+            - Name: TSSERVER_QUERY_ADMIN_API_KEY
+              ValueFrom: !Ref TeamSpeakQueryApiKey
+          EntryPoint:
+            - /bin/sh
+          Command:
+            - -c
+            - |
+              set -eu
+              printf '%s' "$TS6_CONFIG_BASE64" | base64 -d > "$TSSERVER_CONFIG_FILE"
+              unset TS6_CONFIG_BASE64
+              exec tsserver
           PortMappings:
             - ContainerPort: 9987
-              HostPort: 9987
               Protocol: udp
             - ContainerPort: 30033
-              HostPort: 30033
               Protocol: tcp
           MountPoints:
             - SourceVolume: tsserver-data
               ContainerPath: /var/tsserver
               ReadOnly: false
-          LogConfiguration:
-            LogDriver: awslogs
-            Options:
-              awslogs-group: !Ref TeamSpeakLogGroup
-              awslogs-region: !Ref AWS::Region
-              awslogs-stream-prefix: ts6
+        - Name: apply-server-settings
+          Image: public.ecr.aws/docker/library/node:22-alpine
+          Essential: true
+          DependsOn:
+            - ContainerName: teamspeak6
+              Condition: START
+          EntryPoint:
+            - /bin/sh
+          Command:
+            - -c
+            - |
+              set -eu
+              node --input-type=module <<'NODE'
+              import { writeFile } from "node:fs/promises";
 
-  # 6. Network Load Balancer (UDP Voice + TCP File Transfer)
+              const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+              const serverName = process.env.TS6_SERVER_NAME;
+              const welcomeMessageBase64 = process.env.TS6_WELCOME_MESSAGE_BASE64;
+              const apiKey = process.env.TSSERVER_QUERY_ADMIN_API_KEY;
+
+              if (!serverName || !welcomeMessageBase64 || !apiKey) {
+                throw new Error("The repository settings or private WebQuery key are missing.");
+              }
+
+              const welcomeMessage = Buffer.from(welcomeMessageBase64, "base64")
+                .toString("utf8")
+                .replace(/\r?\n$/, "");
+              const settings = JSON.stringify({
+                virtualserver_name: serverName,
+                virtualserver_welcomemessage: welcomeMessage,
+              });
+
+              let lastError;
+              for (let attempt = 1; attempt <= 30; attempt += 1) {
+                try {
+                  const response = await fetch("http://127.0.0.1:10080/1/serveredit", {
+                    method: "POST",
+                    headers: {
+                      "content-type": "application/json",
+                      "x-api-key": apiKey,
+                    },
+                    body: settings,
+                    signal: AbortSignal.timeout(5000),
+                  });
+
+                  const responseBody = await response.text();
+                  let result;
+                  try {
+                    result = JSON.parse(responseBody);
+                  } catch {
+                    throw new Error(`TeamSpeak WebQuery returned HTTP ${response.status} without a JSON response.`);
+                  }
+
+                  const statusCode = String(result?.status?.code ?? "");
+                  if (!response.ok || statusCode !== "0") {
+                    const message = result?.status?.message ?? `HTTP ${response.status}`;
+                    throw new Error(`TeamSpeak WebQuery rejected the settings: ${message} (code ${statusCode || "unknown"}).`);
+                  }
+
+                  await writeFile("/tmp/ts6-config-applier-ready", "ready\n");
+                  console.log("Applied repository-managed TeamSpeak server name and welcome message.");
+                  process.exit(0);
+                } catch (error) {
+                  lastError = error;
+                  if (attempt < 30) {
+                    await delay(2000);
+                  }
+                }
+              }
+
+              console.error("Could not apply TeamSpeak server settings after 30 attempts.");
+              if (lastError instanceof Error) {
+                console.error(lastError.message);
+              }
+              process.exit(1);
+              NODE
+              exec sleep infinity
+          HealthCheck:
+            Command:
+              - CMD-SHELL
+              - test -f /tmp/ts6-config-applier-ready
+            Interval: 5
+            Timeout: 3
+            Retries: 3
+            StartPeriod: 300
+          Environment:
+            - Name: TS6_SERVER_NAME
+              Value: !Ref TeamSpeakServerName
+            - Name: TS6_WELCOME_MESSAGE_BASE64
+              Value: !Ref TeamSpeakWelcomeMessageBase64
+          Secrets:
+            - Name: TSSERVER_QUERY_ADMIN_API_KEY
+              ValueFrom: !Ref TeamSpeakQueryApiKey
+
   TeamSpeakNLB:
     Type: AWS::ElasticLoadBalancingV2::LoadBalancer
     Properties:
@@ -198,8 +337,16 @@ Resources:
       Scheme: internet-facing
       Type: network
       IpAddressType: ipv4
-      Subnets: !Ref PublicSubnetIds
-      SecurityGroups: [!Ref NlbSecurityGroup]
+      SecurityGroups:
+        - !Ref TeamSpeakNlbSecurityGroup
+      SubnetMappings:
+        - SubnetId: !Select [0, !Ref PublicSubnetIds]
+          AllocationId: !GetAtt TeamSpeakNlbEipA.AllocationId
+        - SubnetId: !Select [1, !Ref PublicSubnetIds]
+          AllocationId: !GetAtt TeamSpeakNlbEipB.AllocationId
+      LoadBalancerAttributes:
+        - Key: load_balancing.cross_zone.enabled
+          Value: "true"
 
   VoiceTargetGroup:
     Type: AWS::ElasticLoadBalancingV2::TargetGroup
@@ -209,7 +356,6 @@ Resources:
       Protocol: UDP
       TargetType: ip
       VpcId: !Ref VpcId
-      HealthCheckEnabled: true
       HealthCheckProtocol: TCP
       HealthCheckPort: "30033"
 
@@ -221,9 +367,11 @@ Resources:
       Protocol: TCP
       TargetType: ip
       VpcId: !Ref VpcId
-      HealthCheckEnabled: true
       HealthCheckProtocol: TCP
-      HealthCheckPort: "30033"
+      HealthCheckPort: traffic-port
+      TargetGroupAttributes:
+        - Key: preserve_client_ip.enabled
+          Value: "true"
 
   VoiceListener:
     Type: AWS::ElasticLoadBalancingV2::Listener
@@ -258,14 +406,19 @@ Resources:
       TaskDefinition: !Ref TeamSpeakTaskDefinition
       LaunchType: FARGATE
       DesiredCount: 1
+      PlatformVersion: "1.4.0"
       DeploymentConfiguration:
         MinimumHealthyPercent: 0
         MaximumPercent: 100
+      HealthCheckGracePeriodSeconds: 300
       NetworkConfiguration:
         AwsvpcConfiguration:
           AssignPublicIp: ENABLED
-          Subnets: !Ref PublicSubnetIds
-          SecurityGroups: [!Ref EcsSecurityGroup]
+          Subnets:
+            - !Select [0, !Ref PublicSubnetIds]
+            - !Select [1, !Ref PublicSubnetIds]
+          SecurityGroups:
+            - !Ref TeamSpeakSecurityGroup
       LoadBalancers:
         - ContainerName: teamspeak6
           ContainerPort: 9987
@@ -275,10 +428,22 @@ Resources:
           TargetGroupArn: !Ref FileTransferTargetGroup
 
 Outputs:
+  ClusterName:
+    Description: ECS cluster containing the TeamSpeak service
+    Value: !Ref TeamSpeakCluster
+
+  ServiceName:
+    Description: ECS service running the TeamSpeak task
+    Value: teamspeak6-service
+
   ServerAddress:
-    Description: Connect your TeamSpeak 6 client to this DNS name (default port 9987)
+    Description: Network Load Balancer DNS name for TeamSpeak connections
     Value: !GetAtt TeamSpeakNLB.DNSName
 
-  LogGroupName:
-    Description: CloudWatch Log Group containing your initial ServerAdmin privilege key
-    Value: !Ref TeamSpeakLogGroup
+  StaticIpA:
+    Description: Static TeamSpeak address in the first public subnet
+    Value: !GetAtt TeamSpeakNlbEipA.PublicIp
+
+  StaticIpB:
+    Description: Static TeamSpeak address in the second public subnet
+    Value: !GetAtt TeamSpeakNlbEipB.PublicIp

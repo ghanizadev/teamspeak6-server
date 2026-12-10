@@ -7,6 +7,9 @@ on:
     paths:
       - "infra/teamspeak6-ecs.yaml"
       - "config/parameters.json"
+      - "config/teamspeak/tsserver.yaml"
+      - "config/teamspeak/server-name.txt"
+      - "config/teamspeak/welcome-message.txt"
       - ".github/workflows/deploy.yml"
 
 permissions:
@@ -16,6 +19,7 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment: Prod
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -34,12 +38,18 @@ jobs:
 
       - name: Deploy CloudFormation stack
         run: |
+          TS6_CONFIG_BASE64="$(base64 -w 0 config/teamspeak/tsserver.yaml)"
+          TS6_SERVER_NAME="$(tr -d '\r' < config/teamspeak/server-name.txt)"
+          TS6_WELCOME_MESSAGE_BASE64="$(base64 -w 0 config/teamspeak/welcome-message.txt)"
           aws cloudformation deploy \
             --template-file infra/teamspeak6-ecs.yaml \
             --stack-name teamspeak6-server \
-            --capabilities CAPABILITY_IAM \
             --no-fail-on-empty-changeset \
+            --capabilities CAPABILITY_IAM \
             --parameter-overrides \
               "VpcId=${{ secrets.AWS_VPC_ID }}" \
               "PublicSubnetIds=${{ secrets.AWS_PUBLIC_SUBNET_IDS }}" \
+              "TeamSpeakConfigBase64=${TS6_CONFIG_BASE64}" \
+              "TeamSpeakServerName=${TS6_SERVER_NAME}" \
+              "TeamSpeakWelcomeMessageBase64=${TS6_WELCOME_MESSAGE_BASE64}" \
               file://config/parameters.json

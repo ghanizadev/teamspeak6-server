@@ -1,0 +1,5 @@
+# Version-controlled TeamSpeak 6 server settings.
+# Runtime state and the database are stored separately on EFS at /var/tsserver.
+server:
+  default-voice-port: 9987
+  filetransfer-port: 30033
