@@ -1,5 +1,4 @@
 # Requires scripts/forward-webquery.sh to be running.
-# Set TS6_QUERY_API_KEY in your environment, or replace the value below locally without committing it.
 @host = http://127.0.0.1:10080
 @apiKey = {{$processEnv TS6_QUERY_API_KEY}}
 

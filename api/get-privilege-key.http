@@ -1,0 +1,13 @@
+@host = http://127.0.0.1:10080
+@apiKey = {{$processEnv TS6_QUERY_API_KEY}}
+
+POST {{host}}/1/privilegekeyadd
+content-type: application/json
+x-api-key: {{apiKey}}
+    
+{
+  "tokentype": 0,
+  "tokenid1": 6,
+  "tokenid2": 0,
+  "tokendescription": "Invite key"
+}
