@@ -21,6 +21,51 @@ The task stays behind the load balancer's security group. Cross-zone routing is 
 
 ECS deployments stop the existing task before starting its replacement (`MinimumHealthyPercent: 0` and `MaximumPercent: 100`). Availability Zone rebalancing is disabled because it requires a higher maximum. This prevents two running service tasks from sharing the EFS data, but makes the server unavailable during deployment.
 
+## Secure administrative access
+
+ECS Exec is enabled for the service, with the required SSM messaging permissions on a dedicated task role. It provides IAM-controlled shell access to the running container without exposing SSH or the WebQuery API publicly. The operator's IAM identity needs `ecs:ExecuteCommand` access to this service's tasks, and the AWS CLI Session Manager plugin must be installed. Updating the stack replaces the task; Exec will not work on a task started before it was enabled.
+
+Find the running task ARN:
+
+```sh
+aws ecs list-tasks \
+  --cluster teamspeak6-server-cluster \
+  --service-name teamspeak6-service \
+  --desired-status RUNNING \
+  --query 'taskArns[0]' \
+  --output text
+```
+
+Then open a shell in the TeamSpeak container:
+
+```sh
+aws ecs execute-command \
+  --cluster teamspeak6-server-cluster \
+  --task <task-arn> \
+  --container teamspeak6 \
+  --interactive \
+  --command "/bin/sh"
+```
+
+## Recovering from deleted target groups
+
+If a stack update is rolled back to a template without load balancers, ECS can retain references to target groups that CloudFormation subsequently deletes. The ECS console then shows target-health errors even though the task is running. Check the stack events and compare the target group ARNs in the ECS service with the existing target groups before using this recovery procedure.
+
+After confirming that the service references deleted target groups, remove the stale associations and wait for the service deployment to stabilize:
+
+```sh
+aws ecs update-service \
+  --cluster teamspeak6-server-cluster \
+  --service teamspeak6-service \
+  --deployment-configuration 'minimumHealthyPercent=0,maximumPercent=100' \
+  --load-balancers '[]'
+aws ecs wait services-stable \
+  --cluster teamspeak6-server-cluster \
+  --services teamspeak6-service
+```
+
+This triggers an ECS deployment and temporarily leaves the service without a load balancer. Then redeploy the CloudFormation template below to create the load balancer and target groups and attach them to the service. Check the new target groups' health and stack outputs afterward; recreated Elastic IPs can differ from the previous addresses.
+
 ## Manual PowerShell deployment
 
 The manual deployment must pass the repository files as CloudFormation parameters and include `CAPABILITY_IAM` for the task execution role:

@@ -199,6 +199,31 @@ Resources:
                   - logs:PutLogEvents
                 Resource: !GetAtt TeamSpeakLogGroup.Arn
 
+  TeamSpeakExecTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - ecs-tasks.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      Policies:
+        - PolicyName: AllowEcsExec
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssmmessages:CreateControlChannel
+                  - ssmmessages:CreateDataChannel
+                  - ssmmessages:OpenControlChannel
+                  - ssmmessages:OpenDataChannel
+                Resource: "*"
+
   TeamSpeakTaskDefinition:
     Type: AWS::ECS::TaskDefinition
     Properties:
@@ -209,6 +234,7 @@ Resources:
       Cpu: !Ref TaskCpu
       Memory: !Ref TaskMemory
       ExecutionRoleArn: !GetAtt TeamSpeakTaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt TeamSpeakExecTaskRole.Arn
       Volumes:
         - Name: tsserver-data
           EFSVolumeConfiguration:
@@ -379,11 +405,12 @@ Resources:
       TaskDefinition: !Ref TeamSpeakTaskDefinition
       LaunchType: FARGATE
       DesiredCount: 1
+      EnableExecuteCommand: true
       AvailabilityZoneRebalancing: DISABLED
       PlatformVersion: "1.4.0"
       DeploymentConfiguration:
-        MinimumHealthyPercent: 100
-        MaximumPercent: 200
+        MinimumHealthyPercent: 0
+        MaximumPercent: 100
         DeploymentCircuitBreaker:
           Enable: true
           Rollback: true
