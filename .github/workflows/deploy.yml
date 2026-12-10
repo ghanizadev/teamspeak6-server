@@ -10,6 +10,7 @@ on:
       - "config/teamspeak/tsserver.yaml"
       - "config/teamspeak/server-name.txt"
       - "config/teamspeak/welcome-message.txt"
+      - "scripts/apply-server-settings.mjs"
       - ".github/workflows/deploy.yml"
 
 permissions:
