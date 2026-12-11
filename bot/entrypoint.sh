@@ -7,10 +7,26 @@ set -eu
 mkdir -p "$TSBOT_DATA"
 cp /app/default-config.json "$TSBOT_DATA/config.json"
 
-# YTDLP_COOKIES comes from Secrets Manager. yt-dlp needs a Netscape cookies file with
+# TSBOT_SERVER_ADDRESS overrides server.address from bot/config.json (on the Lightsail host the
+# server is the `teamspeak` Compose service, not 127.0.0.1).
+if [ -n "${TSBOT_SERVER_ADDRESS:-}" ]; then
+  node -e '
+    const fs = require("fs");
+    const file = process.argv[1];
+    const config = JSON.parse(fs.readFileSync(file, "utf8"));
+    config.server.address = process.env.TSBOT_SERVER_ADDRESS;
+    fs.writeFileSync(file, JSON.stringify(config, null, 2));
+  ' "$TSBOT_DATA/config.json"
+  echo "[roadie-startup] Server address set to $TSBOT_SERVER_ADDRESS"
+fi
+
+# YTDLP_COOKIES (or the file named by YTDLP_COOKIES_FILE) comes from Secrets Manager. yt-dlp needs a Netscape cookies file with
 # Unix line endings; files exported on Windows have CRLF, so strip the CRs.
 # Without real cookies, write an empty cookie file so --cookies still works.
 COOKIES_FILE="$TSBOT_DATA/cookies.txt"
+if [ -z "${YTDLP_COOKIES:-}" ] && [ -n "${YTDLP_COOKIES_FILE:-}" ] && [ -r "$YTDLP_COOKIES_FILE" ]; then
+  YTDLP_COOKIES="$(cat "$YTDLP_COOKIES_FILE")"
+fi
 case "${YTDLP_COOKIES:-}" in
   "# "*)
     printf '%s\n' "$YTDLP_COOKIES" | tr -d '\r' > "$COOKIES_FILE"

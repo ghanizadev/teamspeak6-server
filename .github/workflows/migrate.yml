@@ -1,0 +1,75 @@
+name: Migrate ECS data to Lightsail
+
+# One-time, manual. Copies the running ECS server's SQLite database, uploaded files and the
+# bot's data to the Lightsail host, converts the database to MariaDB and starts the server
+# there. The ECS server keeps running; changes made on it after this run are not copied.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type "migrate" to copy the ECS data onto the Lightsail host
+        required: true
+      force:
+        description: Overwrite a Lightsail database that was already migrated
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  STACK_NAME: teamspeak6-server-lightsail
+
+jobs:
+  migrate:
+    if: inputs.confirm == 'migrate'
+    runs-on: ubuntu-latest
+    environment: Prod
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Install the Session Manager plugin
+        run: |
+          curl -fsSL -o /tmp/session-manager-plugin.deb \
+            https://s3.amazonaws.com/session-manager-downloads/plugin/latest/ubuntu_64bit/session-manager-plugin.deb
+          sudo dpkg -i /tmp/session-manager-plugin.deb
+
+      - name: Export the ECS data
+        run: |
+          mkdir -p migration
+          scripts/export-ecs-data.sh teamspeak6 /var/tsserver migration/tsserver.tgz './core*' './*.dmp' './logs' './crashdumps'
+          scripts/export-ecs-data.sh roadie /data migration/roadie.tgz './cookies.txt'
+
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_PRIVATE_KEY }}
+        run: |
+          HOST="$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+            --query "Stacks[0].Outputs[?OutputKey=='StaticIpAddress'].OutputValue | [0]" --output text)"
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          cat > ~/.ssh/config <<CONFIG
+          Host ts6
+            HostName $HOST
+            User deploy
+            IdentityFile ~/.ssh/id_deploy
+            StrictHostKeyChecking accept-new
+            ServerAliveInterval 15
+          CONFIG
+
+      - name: Migrate on the Lightsail host
+        env:
+          FORCE: ${{ inputs.force && '1' || '' }}
+        run: |
+          ssh ts6 test -f /srv/ts6/deploy/.env || { echo "::error::Run the deploy workflow once before migrating."; exit 1; }
+          scp migration/tsserver.tgz migration/roadie.tgz ts6:/srv/ts6/migration/
+          ssh ts6 "FORCE=$FORCE /srv/ts6/deploy/migrate.sh"

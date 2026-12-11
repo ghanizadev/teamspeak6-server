@@ -1,0 +1,236 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  TeamSpeak 6 server on one Amazon Lightsail instance in Sao Paulo. Docker Compose runs
+  TeamSpeak, MariaDB, the Roadie music bot and the settings applier. Data lives on a
+  separate Lightsail disk so the instance can be rebuilt without losing it.
+
+Parameters:
+  AvailabilityZone:
+    Type: String
+    Default: sa-east-1a
+    Description: Availability Zone for the instance and its data disk (they must match)
+
+  BundleId:
+    Type: String
+    Default: small_3_0
+    Description: Lightsail bundle (small_3_0 = 2 GB RAM, 2 vCPU, public IPv4). List with `aws lightsail get-bundles`.
+
+  BlueprintId:
+    Type: String
+    Default: ubuntu_24_04
+    Description: Lightsail OS image. The bootstrap script expects Ubuntu.
+
+  DataDiskSizeGb:
+    Type: Number
+    Default: 20
+    MinValue: 8
+    Description: Size of the data disk mounted at /srv/ts6. Lightsail disks can't be shrunk or resized in place.
+
+  DeployPublicKey:
+    Type: String
+    Description: OpenSSH public key (one line) for the `deploy` user the GitHub workflow logs in as
+
+  SshCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: Addresses allowed to reach SSH. GitHub-hosted runners have no fixed range; password login is disabled.
+
+  HostedZoneId:
+    Type: String
+    Default: ""
+    Description: Route 53 hosted zone ID for the domain. Leave empty to skip the DNS record.
+
+  RecordName:
+    Type: String
+    Default: ts.ghanizadev.com
+    Description: DNS name that points at the server's static IP
+
+Conditions:
+  HasDnsRecord: !Not [!Equals [!Ref HostedZoneId, ""]]
+
+Resources:
+  # All TeamSpeak, MariaDB and Roadie data. Daily snapshots are the backup.
+  DataDisk:
+    Type: AWS::Lightsail::Disk
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      DiskName: !Sub "${AWS::StackName}-data"
+      AvailabilityZone: !Ref AvailabilityZone
+      SizeInGb: !Ref DataDiskSizeGb
+      AddOns:
+        - AddOnType: AutoSnapshot
+          Status: Enabled
+          AutoSnapshotAddOnRequest:
+            SnapshotTimeOfDay: "07:00"
+
+  Instance:
+    Type: AWS::Lightsail::Instance
+    Properties:
+      InstanceName: !Sub "${AWS::StackName}-host"
+      AvailabilityZone: !Ref AvailabilityZone
+      BlueprintId: !Ref BlueprintId
+      BundleId: !Ref BundleId
+      Hardware:
+        Disks:
+          - DiskName: !Ref DataDisk
+            Path: /dev/xvdf
+      Networking:
+        Ports:
+          - Protocol: udp
+            FromPort: 9987
+            ToPort: 9987
+            Cidrs: ["0.0.0.0/0"]
+            Ipv6Cidrs: ["::/0"]
+          - Protocol: tcp
+            FromPort: 30033
+            ToPort: 30033
+            Cidrs: ["0.0.0.0/0"]
+            Ipv6Cidrs: ["::/0"]
+          - Protocol: tcp
+            FromPort: 22
+            ToPort: 22
+            Cidrs: [!Ref SshCidr]
+      # Runs once, at first boot. It installs ts6-bootstrap as a boot-time systemd unit that
+      # repeats until it finishes, because attaching the data disk can restart the instance
+      # mid-script. Changing UserData later does not rerun it on the existing instance.
+      UserData: !Sub |
+        #!/bin/bash
+        set -eux
+        echo "${DeployPublicKey}" > /root/ts6-deploy.pub
+        cat > /usr/local/sbin/ts6-bootstrap <<'SCRIPT'
+        #!/bin/bash
+        set -euxo pipefail
+        exec >> /var/log/ts6-bootstrap.log 2>&1
+
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update
+        apt-get install -y docker.io docker-compose-v2 unattended-upgrades
+        systemctl enable --now docker
+
+        # Password logins off; the deploy user logs in with the workflow's key only.
+        sed -i 's/^#\?PasswordAuthentication .*/PasswordAuthentication no/' /etc/ssh/sshd_config
+        systemctl reload ssh || systemctl reload sshd || true
+        id deploy >/dev/null 2>&1 || useradd --create-home --shell /bin/bash --groups docker deploy
+        install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
+        install -m 600 -o deploy -g deploy /root/ts6-deploy.pub /home/deploy/.ssh/authorized_keys
+
+        # 1 GB swap: MariaDB, TeamSpeak and the bot share 2 GB of RAM.
+        if [ ! -f /swapfile ]; then
+          fallocate -l 1G /swapfile
+          chmod 600 /swapfile
+          mkswap /swapfile
+          echo '/swapfile none swap sw 0 0' >> /etc/fstab
+        fi
+        swapon /swapfile || true
+
+        # The data disk is the only disk that isn't the root disk.
+        root_disk=/dev/$(lsblk -no PKNAME "$(findmnt -no SOURCE /)")
+        data_disk=""
+        for attempt in $(seq 1 120); do
+          data_disk=$(lsblk -dpno NAME,TYPE | awk -v root="$root_disk" '$2 == "disk" && $1 != root { print $1; exit }')
+          [ -n "$data_disk" ] && break
+          sleep 5
+        done
+        [ -n "$data_disk" ] || { echo "Data disk not found"; exit 1; }
+        blkid "$data_disk" >/dev/null 2>&1 || mkfs.ext4 -L ts6-data "$data_disk"
+        mkdir -p /srv/ts6
+        grep -q 'LABEL=ts6-data' /etc/fstab || echo 'LABEL=ts6-data /srv/ts6 ext4 defaults,nofail 0 2' >> /etc/fstab
+        mountpoint -q /srv/ts6 || mount /srv/ts6
+
+        install -d -o 9987 -g 9987 -m 750 /srv/ts6/tsserver
+        install -d -o 1000 -g 1000 -m 750 /srv/ts6/roadie
+        install -d -m 750 /srv/ts6/mariadb
+        install -d -o deploy -g deploy -m 750 /srv/ts6/deploy /srv/ts6/deploy/state /srv/ts6/migration
+        touch /srv/ts6/.bootstrap-complete /var/lib/ts6-bootstrap.done
+        SCRIPT
+        chmod 755 /usr/local/sbin/ts6-bootstrap
+        cat > /etc/systemd/system/ts6-bootstrap.service <<'UNIT'
+        [Unit]
+        Description=Prepare the TeamSpeak host (Docker, deploy user, data disk)
+        Wants=network-online.target
+        After=network-online.target
+        ConditionPathExists=!/var/lib/ts6-bootstrap.done
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/ts6-bootstrap
+        Restart=on-failure
+        RestartSec=30
+
+        [Install]
+        WantedBy=multi-user.target
+        UNIT
+        systemctl daemon-reload
+        systemctl enable ts6-bootstrap.service
+        systemctl start --no-block ts6-bootstrap.service
+      Tags:
+        - Key: Service
+          Value: teamspeak6
+
+  StaticIp:
+    Type: AWS::Lightsail::StaticIp
+    Properties:
+      StaticIpName: !Sub "${AWS::StackName}-ip"
+      AttachedTo: !Ref Instance
+
+  DnsRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasDnsRecord
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref RecordName
+      Type: A
+      TTL: "300"
+      ResourceRecords:
+        - !GetAtt StaticIp.IpAddress
+
+  QueryApiKey:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub "${AWS::StackName}-query-admin-api-key"
+      Description: TeamSpeak WebQuery key for the serveradmin account (used by the settings applier)
+      GenerateSecretString:
+        PasswordLength: 48
+        ExcludePunctuation: true
+
+  DatabasePassword:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub "${AWS::StackName}-mariadb-password"
+      Description: Password of the `teamspeak` MariaDB user
+      GenerateSecretString:
+        PasswordLength: 40
+        ExcludePunctuation: true
+
+  # YouTube cookies (Netscape cookies.txt) for the music bot, from a throwaway Google account.
+  # CloudFormation only sets the placeholder; paste the real file in the Secrets Manager console
+  # and rerun the deploy workflow. Never commit the cookies.
+  RoadieYoutubeCookies:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub "${AWS::StackName}-roadie-youtube-cookies"
+      Description: YouTube cookies.txt for the Roadie music bot (throwaway Google account)
+      SecretString: "none"
+
+Outputs:
+  InstanceName:
+    Description: Lightsail instance running Docker Compose
+    Value: !Sub "${AWS::StackName}-host"
+
+  StaticIpAddress:
+    Description: Public address of the TeamSpeak server (voice UDP 9987, files TCP 30033, SSH 22)
+    Value: !GetAtt StaticIp.IpAddress
+
+  ServerAddress:
+    Description: Address to use in the TeamSpeak client
+    Value: !If [HasDnsRecord, !Ref RecordName, !GetAtt StaticIp.IpAddress]
+
+  QueryApiKeySecretName:
+    Value: !Sub "${AWS::StackName}-query-admin-api-key"
+
+  DatabasePasswordSecretName:
+    Value: !Sub "${AWS::StackName}-mariadb-password"
+
+  RoadieCookiesSecretName:
+    Value: !Sub "${AWS::StackName}-roadie-youtube-cookies"
