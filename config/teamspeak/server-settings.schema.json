@@ -130,6 +130,11 @@
       "required": ["name", "permissions"],
       "properties": {
         "name": { "type": "string", "minLength": 1 },
+        "copy-from": {
+          "type": "string",
+          "minLength": 1,
+          "description": "When the group does not exist yet, create it as a copy of this group of the same kind (listed in the file), permissions included. Ignored once the group exists."
+        },
         "sort-order": { "type": "integer", "description": "Maps to the group's sort ID." },
         "permissions": { "type": "array", "items": { "$ref": "#/$defs/permission" } }
       }

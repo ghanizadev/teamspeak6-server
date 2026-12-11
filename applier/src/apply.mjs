@@ -4,10 +4,11 @@ import { loadSettings } from "./source.mjs";
 import { changedProperties, DEFERRED_SERVER_FIELDS, desiredServerProperties } from "./server-props.mjs";
 import { applyGroups } from "./groups.mjs";
 import { applyChannels } from "./channels.mjs";
+import { applyClients } from "./clients.mjs";
 import { createWebQuery, waitForWebQuery } from "./webquery.mjs";
 
 // Sections handled by later phases.
-const DEFERRED_SECTIONS = ["clients", "moderation"];
+const DEFERRED_SECTIONS = ["moderation"];
 
 /**
  * Applies the settings to the server. Creates or updates values; the only deletions are
@@ -41,6 +42,9 @@ export async function applySettings(settings, client, { dryRun = false, log = co
     }
 
     await applyChannels(client, settings.channels, { dryRun, log });
+
+    // Clients last: they refer to groups (and, later, channels) by name.
+    await applyClients(client, settings.clients, serverGroups.ids, { dryRun, log });
     return changes;
 }
 

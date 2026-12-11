@@ -68,9 +68,6 @@ if ! wait_for_server; then
     exit 1
 fi
 
-log "Applying server settings"
-compose run --rm applier
-
 # The bot retries on its own, so a failed connection doesn't stop it. Show its log if it hasn't
 # joined, so the problem is visible in the workflow instead of only on the host.
 bot_joined() {
@@ -83,10 +80,19 @@ for attempt in $(seq 1 30); do
 done
 if bot_joined; then
     log "Roadie joined the server"
+    # The unique ID to list under `clients` in server-settings.yaml (it is public, not a secret).
+    uid=$(docker compose logs --no-log-prefix roadie 2>/dev/null | grep -o "Bot identity UID: [^ ]*" | tail -n 1 || true)
+    if [ -n "$uid" ]; then log "Roadie ${uid#Bot }"; fi
 else
     log "WARNING: Roadie has not joined the server. Its recent log:"
     docker compose logs --tail 40 roadie || true
     echo "::warning::Roadie did not join the TeamSpeak server; see the deploy log."
 fi
+
+# After the bot, so a bot with a new identity has connected once and the applier can find it
+# under `clients`.
+log "Applying server settings"
+compose run --rm applier
+
 docker image prune -f >/dev/null
 log "Done"

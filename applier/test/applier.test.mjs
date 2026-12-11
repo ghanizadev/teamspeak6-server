@@ -24,10 +24,11 @@ const noGroups = { serverGroups: new Map(), channelGroups: new Map() };
  * A stateful fake WebQuery. `state` holds server info and groups; `overrides` maps command
  * names to a fixed body, or to undefined to make the command fail. Records every call.
  */
-function fakeWebQuery({ info = {}, serverGroups = [], channelGroups = [], channels = [], overrides = {} } = {}) {
+function fakeWebQuery({ info = {}, serverGroups = [], channelGroups = [], channels = [], clients = [], overrides = {} } = {}) {
     const state = {
         info: { ...info },
         channels: channels.map((c) => ({ pid: 0, channel_order: 0, channel_flag_permanent: 1, channel_flag_semi_permanent: 0, ...c })),
+        clients: clients.map((c) => ({ groups: [], ...c })),
         groups: {
             server: serverGroups.map((g) => ({ type: "1", perms: [], ...g })),
             channel: channelGroups.map((g) => ({ type: "1", perms: [], ...g })),
@@ -43,6 +44,15 @@ function fakeWebQuery({ info = {}, serverGroups = [], channelGroups = [], channe
         const perms = group(kind, id).perms.filter((p) => p.permsid !== permsid);
         perms.push({ permsid, permvalue: String(permvalue), permnegated: String(permnegated), permskip: String(permskip) });
         group(kind, id).perms = perms;
+    };
+    const fail = (code, message) => {
+        throw Object.assign(new Error(message), { code });
+    };
+    const clientByDbId = (cldbid) => state.clients.find((c) => c.cldbid === Number(cldbid)) ?? fail(512, "invalid clientID");
+    const copyGroup = (kind, sourceId, name) => {
+        const id = addGroup(kind, name);
+        group(kind, id).perms = group(kind, sourceId).perms.map((p) => ({ ...p }));
+        return id;
     };
     const channel = (cid) => state.channels.find((c) => c.cid === Number(cid));
     const setDefault = (body, cid) => {
@@ -76,6 +86,23 @@ function fakeWebQuery({ info = {}, serverGroups = [], channelGroups = [], channe
         channelgrouppermlist: (body) => group("channel", body.cgid).perms,
         servergroupaddperm: ({ sgid, ...perm }) => setPerm("server", sgid, perm) ?? [],
         channelgroupaddperm: ({ cgid, ...perm }) => setPerm("channel", cgid, perm) ?? [],
+        servergroupcopy: (body) => [{ sgid: String(copyGroup("server", body.ssgid, body.name)) }],
+        channelgroupcopy: (body) => [{ cgid: String(copyGroup("channel", body.scgid, body.name)) }],
+        clientgetdbidfromuid: ({ cluid }) => {
+            const found = state.clients.find((c) => c.uid === cluid) ?? fail(1281, "database empty result set");
+            return [{ cluid, cldbid: String(found.cldbid) }];
+        },
+        servergroupsbyclientid: ({ cldbid }) => {
+            const found = clientByDbId(cldbid);
+            if (found.groups.length === 0) fail(1281, "database empty result set");
+            return found.groups.map((sgid) => ({ sgid: String(sgid), cldbid: String(cldbid), name: group("server", sgid)?.name ?? "" }));
+        },
+        servergroupaddclient: ({ sgid, cldbid }) => {
+            const found = clientByDbId(cldbid);
+            if (found.groups.includes(Number(sgid))) fail(2561, "duplicate entry");
+            found.groups.push(Number(sgid));
+            return [];
+        },
     };
     const calls = [];
     const fetch = async (url, options) => {
@@ -84,7 +111,12 @@ function fakeWebQuery({ info = {}, serverGroups = [], channelGroups = [], channe
         calls.push({ url, command, headers: options.headers, body });
         const handler = command in overrides ? overrides[command] : handlers[command];
         if (handler === undefined) return Response.json({ status: { code: 1538, message: "invalid command" } });
-        const result = typeof handler === "function" ? handler(body) : handler;
+        let result;
+        try {
+            result = typeof handler === "function" ? handler(body) : handler;
+        } catch (error) {
+            return Response.json({ status: { code: error.code ?? 1, message: error.message } });
+        }
         return Response.json({ status: { code: 0, message: "ok" }, body: result });
     };
     const commands = (name) => calls.filter((call) => call.command === name);
@@ -299,6 +331,87 @@ test("validation requires exactly one permanent default channel", () => {
     settings.channels[0].default = true;
     settings.channels[0].type = "semi-permanent";
     assert.ok(validateSettings(settings).some((p) => p.includes("must be permanent")));
+});
+
+// A minimal settings object with one copied server group and one client in it.
+const botSettings = (identity = "bot-uid=") => ({
+    version: 1,
+    server: { name: "Same" },
+    groups: {
+        server: [
+            { name: "Guest", permissions: [] },
+            { name: "Bot", "copy-from": "Guest", permissions: [{ name: "i_client_talk_power", value: 75 }] },
+        ],
+        channel: [],
+    },
+    channels: [],
+    clients: [{ identity, nickname: "Bot", "server-groups": ["Bot"] }],
+});
+const guestPerm = { permsid: "b_virtualserver_client_list", permvalue: "1", permnegated: "0", permskip: "0" };
+
+test("copy-from creates the group as a copy of another, then sets its listed permissions", async () => {
+    const fake = fakeWebQuery({ info: { virtualserver_name: "Same" }, serverGroups: [{ id: 8, name: "Guest", perms: [guestPerm] }] });
+    await applySettings(botSettings(), fake.client, { log: () => {} });
+
+    assert.deepEqual(fake.commands("servergroupcopy").map((c) => c.body), [{ ssgid: 8, tsgid: 0, name: "Bot", type: 1 }]);
+    assert.deepEqual(fake.commands("servergroupadd"), []);
+    const bot = fake.state.groups.server.find((g) => g.name === "Bot");
+    assert.deepEqual(bot.perms.map((p) => [p.permsid, p.permvalue]).sort(), [["b_virtualserver_client_list", "1"], ["i_client_talk_power", "75"]]);
+
+    await applySettings(botSettings(), fake.client, { log: () => {} });
+    assert.equal(fake.commands("servergroupcopy").length, 1, "an existing group is not copied again");
+});
+
+test("clients are added to their server groups by unique identity, once", async () => {
+    const fake = fakeWebQuery({
+        info: { virtualserver_name: "Same" },
+        serverGroups: [{ id: 8, name: "Guest" }],
+        clients: [{ uid: "bot-uid=", cldbid: 5 }],
+    });
+    const log = [];
+    await applySettings(botSettings(), fake.client, { log: (m) => log.push(m) });
+    const botGroup = fake.state.groups.server.find((g) => g.name === "Bot").id;
+    assert.deepEqual(fake.commands("servergroupaddclient").map((c) => c.body), [{ sgid: botGroup, cldbid: 5 }]);
+    assert.deepEqual(fake.state.clients[0].groups, [botGroup]);
+    assert.match(log.join("\n"), /Adding client "Bot" \(bot-uid=\) to server group "Bot"/);
+    assert.match(log.join("\n"), /Not applied: nickname/);
+
+    await applySettings(botSettings(), fake.client, { log: () => {} });
+    assert.equal(fake.commands("servergroupaddclient").length, 1, "a member is not added again");
+});
+
+test("an identity the server has not seen is skipped, and a dry run adds nobody", async () => {
+    const fake = fakeWebQuery({ info: { virtualserver_name: "Same" }, serverGroups: [{ id: 8, name: "Guest" }] });
+    const log = [];
+    await applySettings(botSettings("never-connected="), fake.client, { log: (m) => log.push(m) });
+    assert.deepEqual(fake.commands("servergroupaddclient"), []);
+    assert.match(log.join("\n"), /Skipped client "Bot" \(never-connected=\): the server has not seen this identity/);
+
+    const dry = fakeWebQuery({ info: { virtualserver_name: "Same" }, serverGroups: [{ id: 8, name: "Guest" }], clients: [{ uid: "bot-uid=", cldbid: 5 }] });
+    const dryLog = [];
+    await applySettings(botSettings(), dry.client, { dryRun: true, log: (m) => dryLog.push(m) });
+    assert.deepEqual(dry.calls.filter((c) => /add|edit|copy/.test(c.command)), []);
+    assert.match(dryLog.join("\n"), /Would create server group "Bot" as a copy of "Guest"/);
+    assert.match(dryLog.join("\n"), /Would add client "Bot" \(bot-uid=\) to new server group "Bot"/);
+});
+
+test("copy-from must name another group of the same kind in the file", () => {
+    const settings = botSettings();
+    settings.groups.server[1]["copy-from"] = "Admins";
+    assert.deepEqual(validateSettings(settings), ['/groups/server/1 copies unknown server group "Admins"']);
+    settings.groups.server[1]["copy-from"] = "Bot";
+    assert.deepEqual(validateSettings(settings), ["/groups/server/1 copies itself"]);
+});
+
+test("the repository file puts Roadie in its own group, copied from Guest", () => {
+    const live = parse(readFileSync(liveSettingsPath, "utf8"));
+    const roadie = live.groups.server.find((g) => g.name === "Roadie");
+    assert.equal(roadie["copy-from"], "Guest");
+    const perms = new Map(roadie.permissions.map((p) => [p.name, p.value]));
+    assert.equal(perms.get("i_channel_join_power"), 75);
+    assert.ok(perms.get("i_client_talk_power") < 1000, "Roadie must not be able to talk in Lobby");
+    const bot = live.clients.find((c) => c["server-groups"]?.includes("Roadie"));
+    assert.match(bot.identity, /^[A-Za-z0-9+/]+=*$/, "a base64 TeamSpeak unique ID");
 });
 
 test("apply waits for WebQuery, then fails if it never answers", async () => {
