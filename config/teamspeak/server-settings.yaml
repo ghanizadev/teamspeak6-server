@@ -71,3 +71,11 @@ groups:
       permissions: []
 
 channels: []
+
+# Roadie's unique ID. It comes from the bot's identity, saved on the data disk in
+# /srv/ts6/roadie/identity.json; if that file is lost the bot gets a new ID, which the deploy log
+# prints ("Roadie identity UID: ...") so it can be updated here.
+clients:
+  - identity: "dkSZSqD4XYuZIDWI/CikwQpsRIsH2i1uevOwmNZn2s4="
+    server-groups:
+      - "Roadie"

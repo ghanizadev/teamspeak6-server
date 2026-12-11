@@ -326,6 +326,8 @@ test("the repository file puts Roadie in its own group, copied from Guest", () =
     const perms = new Map(roadie.permissions.map((p) => [p.name, p.value]));
     assert.equal(perms.get("i_channel_join_power"), 75);
     assert.ok(perms.get("i_client_talk_power") < 1000, "Roadie must not be able to talk in Lobby");
+    const bot = live.clients.find((c) => c["server-groups"]?.includes("Roadie"));
+    assert.match(bot.identity, /^[A-Za-z0-9+/]+=*$/, "a base64 TeamSpeak unique ID");
 });
 
 test("apply waits for WebQuery, then fails if it never answers", async () => {
