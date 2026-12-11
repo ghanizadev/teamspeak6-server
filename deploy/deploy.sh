@@ -83,6 +83,9 @@ for attempt in $(seq 1 30); do
 done
 if bot_joined; then
     log "Roadie joined the server"
+    # The unique ID to list under `clients` in server-settings.yaml (it is public, not a secret).
+    uid=$(docker compose logs --no-log-prefix roadie 2>/dev/null | grep -o "Bot identity UID: [^ ]*" | tail -n 1 || true)
+    if [ -n "$uid" ]; then log "Roadie ${uid#Bot }"; fi
 else
     log "WARNING: Roadie has not joined the server. Its recent log:"
     docker compose logs --tail 40 roadie || true

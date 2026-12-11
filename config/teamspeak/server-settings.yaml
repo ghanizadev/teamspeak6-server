@@ -37,6 +37,33 @@ groups:
   server:
     - name: "Guest"
       permissions: []
+    # Roadie, the music bot (bot/). Members of any other server group lose the default Guest
+    # group, so Roadie starts as a copy of Guest (to keep everything a guest can see) and adds
+    # only what the bot's enabled cogs use: core, audio, avatar, playlists and voteskip.
+    - name: "Roadie"
+      copy-from: "Guest"
+      permissions:
+        # Join whichever channel the caller is in. Channels with a password still need it.
+        - { name: "b_channel_join_permanent", value: true }
+        - { name: "b_channel_join_semi_permanent", value: true }
+        - { name: "b_channel_join_temporary", value: true }
+        - { name: "i_channel_join_power", value: 75 }
+        # Subscribe to every channel on connect, to see which channel the caller is in.
+        - { name: "i_channel_subscribe_power", value: 75 }
+        - { name: "b_channel_info_view", value: true }
+        - { name: "b_client_info_view", value: true }
+        # Play music. 75 covers normal rooms but not Lobby (needed talk power 1000), so Roadie
+        # stays silent while it waits there.
+        - { name: "i_client_talk_power", value: 75 }
+        # Answer commands in the channel and in private messages; never trip flood protection
+        # with long queue listings.
+        - { name: "b_client_channel_textmessage_send", value: true }
+        - { name: "i_client_private_textmessage_power", value: 75 }
+        - { name: "i_client_needed_private_textmessage_power", value: 0 }
+        - { name: "b_client_ignore_antiflood", value: true }
+        # Upload its avatar (assets/roadie-avatar.png, about 5 KB) through file transfer.
+        - { name: "i_client_max_avatar_filesize", value: 102400 }
+        - { name: "i_ft_file_upload_power", value: 75 }
   channel:
     - name: "Guest"
       permissions: []

@@ -1,10 +1,13 @@
 // Creates missing server and channel groups and adds or updates their permissions.
 // Additive only: groups and permissions that the file does not list are never removed.
+// A group with `copy-from` is created as a copy of that group (permissions included) and the listed
+// permissions are set on top; `copy-from` has no effect once the group exists.
 //
 // Command names follow TeamSpeak 3 ServerQuery. Verified on a live 6.0.0-beta15 server:
 // servergrouplist/channelgrouplist rows (sgid/cgid, name, type: 0 template, 1 regular,
 // 2 query) and servergrouppermlist with {"-permsid": ""} returning permsid instead of permid.
-// The add/addperm commands are not yet verified.
+// The add/addperm commands are not yet verified, and neither are servergroupcopy/channelgroupcopy
+// (used for `copy-from`).
 
 const REGULAR_GROUP = "1";
 
@@ -13,6 +16,8 @@ export const GROUP_KINDS = {
         idField: "sgid",
         list: "servergrouplist",
         add: "servergroupadd",
+        copy: "servergroupcopy",
+        copyFields: { source: "ssgid", target: "tsgid" },
         permList: "servergrouppermlist",
         addPerm: "servergroupaddperm",
         supportsNegateSkip: true,
@@ -21,6 +26,8 @@ export const GROUP_KINDS = {
         idField: "cgid",
         list: "channelgrouplist",
         add: "channelgroupadd",
+        copy: "channelgroupcopy",
+        copyFields: { source: "scgid", target: "tcgid" },
         permList: "channelgrouppermlist",
         addPerm: "channelgroupaddperm",
         supportsNegateSkip: false,
@@ -67,6 +74,12 @@ export function changedPermissions(desired, currentRows, supportsNegateSkip) {
     });
 }
 
+function sourceId(ids, kind, name) {
+    const id = ids.get(name);
+    if (id === undefined) throw new Error(`Cannot copy ${kind} group "${name}": it does not exist on the server`);
+    return id;
+}
+
 /**
  * Applies one kind of group ("server" or "channel"). Returns the name→ID map after any creation,
  * plus counts of what changed.
@@ -79,7 +92,9 @@ export async function applyGroups(client, kind, groups, { dryRun = false, log = 
     for (const group of groups) {
         let id = ids.get(group.name);
         if (id === undefined) {
-            log(`${dryRun ? "Would create" : "Creating"} ${kind} group "${group.name}"`);
+            const source = group["copy-from"];
+            const from = source === undefined ? "" : ` as a copy of "${source}"`;
+            log(`${dryRun ? "Would create" : "Creating"} ${kind} group "${group.name}"${from}`);
             summary.created++;
             if (dryRun) {
                 // A group that does not exist yet has no permissions to compare against.
@@ -88,7 +103,14 @@ export async function applyGroups(client, kind, groups, { dryRun = false, log = 
                 summary.permissions += count;
                 continue;
             }
-            const [created] = await client.call(spec.add, { name: group.name, type: Number(REGULAR_GROUP) });
+            const [created] = source === undefined
+                ? await client.call(spec.add, { name: group.name, type: Number(REGULAR_GROUP) })
+                : await client.call(spec.copy, {
+                    [spec.copyFields.source]: sourceId(ids, kind, source),
+                    [spec.copyFields.target]: 0,
+                    name: group.name,
+                    type: Number(REGULAR_GROUP),
+                });
             id = Number(created?.[spec.idField]);
             if (!Number.isFinite(id)) throw new Error(`${spec.add} did not return a ${spec.idField} for "${group.name}"`);
             ids.set(group.name, id);

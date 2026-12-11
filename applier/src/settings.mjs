@@ -30,6 +30,16 @@ function checkReferences(settings) {
     const channelGroups = new Set(settings.groups.channel.map((group) => group.name));
     const channelNames = new Set();
 
+    for (const kind of ["server", "channel"]) {
+        const names = kind === "server" ? serverGroups : channelGroups;
+        settings.groups[kind].forEach((group, index) => {
+            const source = group["copy-from"];
+            if (source === undefined) return;
+            if (source === group.name) problems.push(`/groups/${kind}/${index} copies itself`);
+            else if (!names.has(source)) problems.push(`/groups/${kind}/${index} copies unknown ${kind} group "${source}"`);
+        });
+    }
+
     const defaults = settings.server["default-groups"] ?? {};
     if (defaults.server && !serverGroups.has(defaults.server)) {
         problems.push(`/server/default-groups/server names unknown server group "${defaults.server}"`);
