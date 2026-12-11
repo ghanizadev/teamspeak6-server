@@ -1,12 +1,11 @@
 import { pathToFileURL } from "node:url";
 import { decodeSettings, validateSettings } from "./settings.mjs";
 import { changedProperties, DEFERRED_SERVER_FIELDS, desiredServerProperties } from "./server-props.mjs";
+import { applyGroups } from "./groups.mjs";
 import { createWebQuery, waitForWebQuery } from "./webquery.mjs";
 
-// Sections handled by later phases. Phase 1 applies only the `server` block.
-const DEFERRED_SECTIONS = ["groups", "channels", "clients", "moderation"];
-
-const groupMap = (rows, idField) => new Map(rows.map((row) => [row.name, Number(row[idField])]));
+// Sections handled by later phases.
+const DEFERRED_SECTIONS = ["channels", "clients", "moderation"];
 
 /**
  * Applies the settings to the server. Only creates or updates values; nothing is deleted.
@@ -22,13 +21,10 @@ export async function applySettings(settings, client, { dryRun = false, log = co
         if (settings[section] !== undefined) log(`Not applied: ${section} (not implemented yet)`);
     }
 
-    const needsGroups = settings.server["default-groups"] !== undefined;
-    const groupIds = needsGroups
-        ? {
-              serverGroups: groupMap(await client.call("servergrouplist"), "sgid"),
-              channelGroups: groupMap(await client.call("channelgrouplist"), "cgid"),
-          }
-        : { serverGroups: new Map(), channelGroups: new Map() };
+    // Groups first, so default groups and later sections can refer to groups created in this run.
+    const serverGroups = await applyGroups(client, "server", settings.groups.server, { dryRun, log });
+    const channelGroups = await applyGroups(client, "channel", settings.groups.channel, { dryRun, log });
+    const groupIds = { serverGroups: serverGroups.ids, channelGroups: channelGroups.ids };
 
     const desired = desiredServerProperties(settings.server, groupIds, log);
     const changes = changedProperties(desired, current);

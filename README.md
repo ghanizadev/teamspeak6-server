@@ -6,7 +6,9 @@
 
 `config/teamspeak/server-settings.yaml` holds the declarative virtual-server settings, validated by `server-settings.schema.json` next to it. On every deployment the workflow validates the file, converts it to minified JSON, gzips and base64-encodes it, and passes it as the `ServerSettingsGzipBase64` CloudFormation parameter (at most 4096 characters; the build fails if the file outgrows it). The `settings-applier` sidecar in the task decodes it after the server starts, applies it through WebQuery on `127.0.0.1:10080`, logs what it changed to the `settings-applier` log stream, and exits. WebQuery is never exposed outside the task.
 
-The applier only creates and updates values; it never deletes anything the file does not list. Values in the file replace changes made in the TeamSpeak client on the next deployment. Currently only the `server` block is applied, except `password-secret-ref` and `icon-file`. `groups`, `channels`, `clients` and `moderation` are validated but not applied yet. Default groups are set only once a group with that name exists on the server.
+The applier only creates and updates values; it never deletes anything the file does not list. Values in the file replace changes made in the TeamSpeak client on the next deployment. Currently the `server` block (except `password-secret-ref` and `icon-file`) and `groups` are applied. Groups are matched by name among regular groups; a missing group is created, and its listed permissions and `sort-order` (`i_group_sort_id`) are added or updated. Permissions a group already has but the file does not list are kept, and `grant` is not applied yet. `channels`, `clients` and `moderation` are validated but not applied yet.
+
+TeamSpeak's built-in groups are named `Guest`, `Normal`, `Server Admin`, `Channel Admin` and so on. A name in the file that does not match one exactly creates a new group.
 
 Changing the settings file changes the task definition, so ECS replaces the task and the server is briefly offline. To check the file and its encoded size locally:
 
