@@ -12,8 +12,8 @@ Parameters:
 
   BundleId:
     Type: String
-    Default: small_3_0
-    Description: Lightsail bundle (small_3_0 = 2 GB RAM, 2 vCPU, public IPv4). List with `aws lightsail get-bundles`.
+    Default: small_3_1
+    Description: Lightsail bundle (small_3_1 = 2 GB RAM, 2 vCPU, public IPv4). List with `aws lightsail get-bundles`.
 
   BlueprintId:
     Type: String
