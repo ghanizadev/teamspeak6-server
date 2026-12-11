@@ -151,6 +151,8 @@ jobs:
             echo "TS6_DB_PASSWORD=$DB_PASSWORD"
             echo "ROADIE_IMAGE=${{ steps.roadie.outputs.image }}"
             echo "APPLIER_IMAGE=${{ steps.applier.outputs.image }}"
+            # Compose recreates the bot only when its settings change, so a new cookies value has to show up in them.
+            echo "ROADIE_COOKIES_SHA=$(sha256sum deploy/secrets/youtube-cookies.txt | cut -c1-16)"
           } > deploy/.env.next
           cp config/teamspeak/tsserver.yaml deploy/tsserver.yaml
           # umask 077 above would make it 600; TeamSpeak runs as uid 9987 and must read it.

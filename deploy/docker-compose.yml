@@ -76,6 +76,8 @@ services:
       TSBOT_DATA: /data
       TSBOT_SERVER_ADDRESS: 127.0.0.1:9987
       YTDLP_COOKIES_FILE: /run/secrets/youtube-cookies.txt
+      # Changes when the cookies secret changes, so the bot restarts and reads the new file.
+      YTDLP_COOKIES_SHA: ${ROADIE_COOKIES_SHA:-}
     volumes:
       - /srv/ts6/roadie:/data
       - ./secrets/youtube-cookies.txt:/run/secrets/youtube-cookies.txt:ro

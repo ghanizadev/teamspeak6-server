@@ -68,3 +68,8 @@ test("the bot reaches the server on loopback and the deploy checks that it joine
     assert.match(roadie, /TSBOT_SERVER_ADDRESS: 127\.0\.0\.1:9987/);
     assert.match(deployScript, /Roadie joined the server/);
 });
+
+test("a new cookies value restarts the bot", () => {
+    assert.match(workflow, /ROADIE_COOKIES_SHA=\$\(sha256sum deploy\/secrets\/youtube-cookies\.txt/);
+    assert.match(compose, /YTDLP_COOKIES_SHA: \$\{ROADIE_COOKIES_SHA:-\}/);
+});
