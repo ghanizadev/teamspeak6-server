@@ -4,7 +4,7 @@
     "address": "127.0.0.1:9987",
     "password": "",
     "nickname": "Roadie",
-    "homeChannel": "Default Channel",
+    "homeChannel": "Lobby",
     "homeChannelPassword": "",
     "identityLevel": 10
   },

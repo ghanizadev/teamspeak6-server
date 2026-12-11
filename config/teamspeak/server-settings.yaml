@@ -70,7 +70,23 @@ groups:
     - name: "Channel Admin"
       permissions: []
 
-channels: []
+# The file owns the channel list: on deploy, any permanent or semi-permanent channel not listed
+# here is deleted (anyone inside moves to the default channel). Temporary channels are left alone.
+channels:
+  # Default channel. Nobody has 1000 talk power, so nobody can speak here; text chat still works.
+  - name: "Lobby"
+    type: "permanent"
+    default: true
+    description: "Sala de espera. Entre em uma das salas abaixo para conversar ou jogar."
+    needed-talk-power: 1000
+  - name: "Conversa 1"
+    type: "permanent"
+  - name: "Conversa 2"
+    type: "permanent"
+  - name: "Jogo 1"
+    type: "permanent"
+  - name: "Jogo 2"
+    type: "permanent"
 
 # Roadie's unique ID. It comes from the bot's identity, saved on the data disk in
 # /srv/ts6/roadie/identity.json; if that file is lost the bot gets a new ID, which the deploy log

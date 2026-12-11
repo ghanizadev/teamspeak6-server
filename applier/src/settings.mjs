@@ -70,6 +70,19 @@ function checkReferences(settings) {
     };
     walk(settings.channels, "/channels");
 
+    const defaultChannels = [];
+    const collectDefaultChannels = (channels) => channels.forEach((channel) => {
+        if (channel.default) defaultChannels.push(channel);
+        collectDefaultChannels(channel.children ?? []);
+    });
+    collectDefaultChannels(settings.channels);
+    if (settings.channels.length > 0 && defaultChannels.length !== 1) {
+        problems.push(`/channels must mark exactly one channel as default (found ${defaultChannels.length})`);
+    }
+    for (const channel of defaultChannels) {
+        if (channel.type !== "permanent") problems.push(`/channels default channel "${channel.name}" must be permanent`);
+    }
+
     (settings.clients ?? []).forEach((client, index) => {
         for (const group of client["server-groups"] ?? []) {
             if (!serverGroups.has(group)) problems.push(`/clients/${index} names unknown server group "${group}"`);
