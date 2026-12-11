@@ -4,29 +4,29 @@
 
 `config/teamspeak/tsserver.yaml` controls TeamSpeak process settings such as ports. The task writes it to `/var/tsserver/tsserver.yaml` before starting the server.
 
-`config/teamspeak/server-settings.yaml` holds the declarative virtual-server settings: server details, groups and permissions, channels, clients, moderation, and assets. It is validated by `server-settings.schema.json` next to it, a curated subset of TeamSpeak 6 API-backed settings rather than a complete catalog of every editable property. `tsserver.yaml` has its own `tsserver.schema.json`. On every deployment the workflow validates the file, converts it to minified JSON, gzips and base64-encodes it, and passes it as the `ServerSettingsGzipBase64` CloudFormation parameter (at most 4096 characters; the build fails if the file outgrows it). The `settings-applier` sidecar in the task decodes it after the server starts, applies it through WebQuery on `127.0.0.1:10080`, logs what it changed to the `settings-applier` log stream, and exits. WebQuery is never exposed outside the task.
+`config/teamspeak/server-settings.yaml` holds the declarative virtual-server settings: server details, groups and permissions, channels, clients, moderation, and assets. It is validated by `server-settings.schema.json` next to it, a curated subset of TeamSpeak 6 API-backed settings rather than a complete catalog of every editable property. `tsserver.yaml` has its own `tsserver.schema.json`. On every deployment the workflow validates the file and converts it to minified JSON. It uploads the JSON to the private, versioned S3 bucket `teamspeak6-server-settings-<account-id>` (created on first use) as `server-settings.json`, but only when its SHA-256 differs from the stored copy. The workflow then passes the bucket, key and version ID as CloudFormation parameters. After the server starts, the `settings-applier` sidecar in the task downloads that exact version, applies it through WebQuery on `127.0.0.1:10080`, logs what it changed to the `settings-applier` log stream, and exits. The task role can read only that object. WebQuery is never exposed outside the task, and the bucket is not deleted with the stack.
 
 The applier only creates and updates values; it never deletes anything the file does not list. Values in the file replace changes made in the TeamSpeak client on the next deployment. Currently the `server` block (except `password-secret-ref` and `icon-file`) and `groups` are applied. Groups are matched by name among regular groups; a missing group is created, and its listed permissions and `sort-order` (`i_group_sort_id`) are added or updated. Permissions a group already has but the file does not list are kept, and `grant` is not applied yet. `channels`, `clients` and `moderation` are validated but not applied yet.
 
 TeamSpeak's built-in groups are named `Guest`, `Normal`, `Server Admin`, `Channel Admin` and so on. A name in the file that does not match one exactly creates a new group.
 
-Changing the settings file changes the task definition, so ECS replaces the task and the server is briefly offline. To check the file and its encoded size locally:
+Changing the settings file creates a new S3 version, which changes the task definition, so ECS replaces the task and the server is briefly offline. To check the file locally:
 
 ```sh
 npm ci --prefix applier
 npm test --prefix applier
-node applier/src/encode.mjs config/teamspeak/server-settings.yaml > /dev/null
+node applier/src/prepare.mjs config/teamspeak/server-settings.yaml /tmp/server-settings.json
 ```
 
 To preview changes against the live server through the WebQuery tunnel, without applying them:
 
 ```sh
-TS6_SETTINGS_GZIP_BASE64="$(node applier/src/encode.mjs config/teamspeak/server-settings.yaml)" \
+TS6_SETTINGS_FILE=config/teamspeak/server-settings.yaml \
 TSSERVER_QUERY_ADMIN_API_KEY="<key from Secrets Manager>" \
 node applier/src/apply.mjs --dry-run
 ```
 
-Keep credentials and other secrets out of the configuration files. The encoded settings are visible in the CloudFormation console; gzip and base64 are not encryption.
+Keep credentials and other secrets out of the configuration files; the settings bucket is private but not a secret store.
 
 ## Static connection addresses
 
@@ -134,19 +134,15 @@ This triggers an ECS deployment and temporarily leaves the service without a loa
 
 ## Manual PowerShell deployment
 
-The manual deployment must pass the repository files as CloudFormation parameters and include `CAPABILITY_IAM` for the task execution role. `RoadieImage` and `ApplierImage` keep their previous values unless you pass them:
+The manual deployment must pass the repository files as CloudFormation parameters and include `CAPABILITY_IAM` for the task execution role. `RoadieImage`, `ApplierImage` and the `ServerSettings*` parameters keep their previous values unless you pass them, so a manual deployment reapplies the last settings uploaded by the workflow:
 
 ```powershell
 $configBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("config/teamspeak/tsserver.yaml"))
-npm ci --prefix applier
-$serverSettingsGzipBase64 = node applier/src/encode.mjs config/teamspeak/server-settings.yaml
-if ($LASTEXITCODE -ne 0) { throw "server-settings.yaml is invalid or too large" }
 $baseParameters = Get-Content -Raw "config/parameters.json" | ConvertFrom-Json
 $parameterOverrides = @(
   "VpcId=$env:AWS_VPC_ID"
   "PublicSubnetIds=$env:AWS_PUBLIC_SUBNET_IDS"
   "TeamSpeakConfigBase64=$configBase64"
-  "ServerSettingsGzipBase64=$serverSettingsGzipBase64"
 )
 $parameterOverrides += @($baseParameters | ForEach-Object { "$($_.ParameterKey)=$($_.ParameterValue)" })
 

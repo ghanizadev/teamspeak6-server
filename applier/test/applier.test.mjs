@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { applySettings } from "../src/apply.mjs";
 import { changedProperties, desiredServerProperties, UNLIMITED } from "../src/server-props.mjs";
-import { decodeSettings, encodeSettings, MAX_ENCODED_LENGTH, validateSettings } from "../src/settings.mjs";
+import { serializeSettings, validateSettings } from "../src/settings.mjs";
+import { loadSettings, loadSettingsFromS3 } from "../src/source.mjs";
+import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { createWebQuery } from "../src/webquery.mjs";
 
 const settingsPath = fileURLToPath(new URL("../../config/teamspeak/server-settings.yaml", import.meta.url));
@@ -62,11 +66,30 @@ function fakeWebQuery({ info = {}, serverGroups = [], channelGroups = [], overri
     return { calls, commands, state, client: createWebQuery({ baseUrl: "http://127.0.0.1:10080/", apiKey: "test-key", fetch }) };
 }
 
-test("the repository settings file is valid and fits in a CloudFormation parameter", () => {
+test("the repository settings file is valid and serializes to stable JSON", () => {
     assert.deepEqual(validateSettings(repoSettings()), []);
-    const encoded = encodeSettings(repoSettings());
-    assert.ok(encoded.length <= MAX_ENCODED_LENGTH, `${encoded.length} characters`);
-    assert.deepEqual(decodeSettings(encoded), repoSettings());
+    const first = serializeSettings(repoSettings());
+    assert.deepEqual(JSON.parse(first.json), repoSettings());
+    assert.equal(serializeSettings(repoSettings()).sha256, first.sha256, "same content, same hash");
+    assert.match(first.sha256, /^[0-9a-f]{64}$/);
+});
+
+test("settings are read from the exact S3 version, or from a local file for dry runs", async () => {
+    const sent = [];
+    const client = {
+        send: async (command) => {
+            sent.push(command);
+            return { Body: { transformToString: async () => serializeSettings(repoSettings()).json } };
+        },
+    };
+    const env = { TS6_SETTINGS_S3_BUCKET: "bucket", TS6_SETTINGS_S3_KEY: "server-settings.json", TS6_SETTINGS_S3_VERSION: "v2" };
+    assert.deepEqual(await loadSettings(env, { client }), repoSettings());
+    assert.ok(sent[0] instanceof GetObjectCommand);
+    assert.deepEqual(sent[0].input, { Bucket: "bucket", Key: "server-settings.json", VersionId: "v2" });
+
+    await assert.rejects(loadSettingsFromS3({ bucket: "bucket", key: "k", client }), /TS6_SETTINGS_S3_VERSION/);
+    assert.deepEqual(await loadSettings({ ...env, TS6_SETTINGS_FILE: settingsPath }, { client }), repoSettings());
+    assert.equal(sent.length, 1, "a local file wins over S3");
 });
 
 test("validation reports schema errors and unknown group references", () => {
@@ -208,12 +231,18 @@ test("a non-zero WebQuery status fails the apply", async () => {
     await assert.rejects(applySettings(repoSettings(), fake.client, { log: () => {} }), /serveredit failed with code 1538/);
 });
 
-test("encode CLI prints the parameter value and rejects invalid files", () => {
-    const script = fileURLToPath(new URL("../src/encode.mjs", import.meta.url));
-    const ok = spawnSync(process.execPath, [script, settingsPath], { encoding: "utf8" });
-    assert.equal(ok.status, 0, ok.stderr);
-    assert.deepEqual(decodeSettings(ok.stdout), repoSettings());
+test("prepare CLI writes minified JSON, prints its hash, and rejects invalid files", (t) => {
+    const script = fileURLToPath(new URL("../src/prepare.mjs", import.meta.url));
+    const dir = mkdtempSync(join(tmpdir(), "prepare-test-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const output = join(dir, "settings.json");
 
-    const bad = spawnSync(process.execPath, [script, fileURLToPath(new URL("../package.json", import.meta.url))], { encoding: "utf8" });
+    const ok = spawnSync(process.execPath, [script, settingsPath, output], { encoding: "utf8" });
+    assert.equal(ok.status, 0, ok.stderr);
+    const json = readFileSync(output, "utf8");
+    assert.deepEqual(JSON.parse(json), repoSettings());
+    assert.equal(ok.stdout, serializeSettings(repoSettings()).sha256);
+
+    const bad = spawnSync(process.execPath, [script, fileURLToPath(new URL("../package.json", import.meta.url)), output], { encoding: "utf8" });
     assert.equal(bad.status, 1);
 });

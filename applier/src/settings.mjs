@@ -1,10 +1,8 @@
 import { readFileSync } from "node:fs";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { createHash } from "node:crypto";
+import { parse } from "yaml";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
-
-// CloudFormation rejects parameter values longer than 4096 bytes.
-export const MAX_ENCODED_LENGTH = 4096;
 
 const defaultSchemaUrl = new URL("../../config/teamspeak/server-settings.schema.json", import.meta.url);
 
@@ -74,12 +72,13 @@ function checkReferences(settings) {
     return problems;
 }
 
-/** Minified JSON, gzip, base64: the form passed through CloudFormation. */
-export function encodeSettings(settings) {
-    return gzipSync(Buffer.from(JSON.stringify(settings)), { level: 9 }).toString("base64");
+/** Reads settings from a YAML (or JSON) file. */
+export function readSettingsFile(path) {
+    return parse(readFileSync(path, "utf8"));
 }
 
-export function decodeSettings(encoded) {
-    if (!encoded) throw new Error("No settings were provided");
-    return JSON.parse(gunzipSync(Buffer.from(encoded, "base64")).toString("utf8"));
+/** Minified JSON, the form uploaded to S3, and its SHA-256 used to skip unchanged uploads. */
+export function serializeSettings(settings) {
+    const json = JSON.stringify(settings);
+    return { json, sha256: createHash("sha256").update(json).digest("hex") };
 }

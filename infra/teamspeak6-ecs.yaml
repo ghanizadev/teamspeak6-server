@@ -36,11 +36,20 @@ Parameters:
     Default: ""
     Description: ECR image URI of the settings applier sidecar. Leave empty to run without it.
 
-  ServerSettingsGzipBase64:
+  ServerSettingsBucket:
     Type: String
     Default: ""
-    MaxLength: 4096
-    Description: config/teamspeak/server-settings.yaml as minified JSON, gzip-compressed and base64-encoded (applier/src/encode.mjs)
+    Description: S3 bucket holding the server settings JSON uploaded by the deploy workflow
+
+  ServerSettingsKey:
+    Type: String
+    Default: server-settings.json
+    Description: S3 key of the server settings JSON
+
+  ServerSettingsVersion:
+    Type: String
+    Default: ""
+    Description: S3 version ID of the settings to apply. A new version replaces the task so the applier runs again.
 
   RoadieImage:
     Type: String
@@ -49,7 +58,9 @@ Parameters:
 
 Conditions:
   HasRoadie: !Not [!Equals [!Ref RoadieImage, ""]]
-  HasApplier: !Not [!Equals [!Ref ApplierImage, ""]]
+  HasApplier: !And
+    - !Not [!Equals [!Ref ApplierImage, ""]]
+    - !Not [!Equals [!Ref ServerSettingsBucket, ""]]
 
 Resources:
   TeamSpeakNlbSecurityGroup:
@@ -262,6 +273,18 @@ Resources:
             Action:
               - sts:AssumeRole
       Policies:
+        - !If
+          - HasApplier
+          - PolicyName: ReadServerSettings
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - s3:GetObject
+                    - s3:GetObjectVersion
+                  Resource: !Sub "arn:${AWS::Partition}:s3:::${ServerSettingsBucket}/${ServerSettingsKey}"
+          - !Ref AWS::NoValue
         - PolicyName: AllowEcsExec
           PolicyDocument:
             Version: "2012-10-17"
@@ -380,8 +403,8 @@ Resources:
           - !Ref AWS::NoValue
         - !If
           - HasApplier
-          # Settings applier sidecar. Runs once after the server starts, applies
-          # config/teamspeak/server-settings.yaml through WebQuery on 127.0.0.1, then exits.
+          # Settings applier sidecar. Runs once after the server starts, downloads the settings
+          # version from S3, applies it through WebQuery on 127.0.0.1, then exits.
           # Not essential and never restarted: a failure is logged and the server keeps running.
           - Name: settings-applier
             Image: !Ref ApplierImage
@@ -391,8 +414,12 @@ Resources:
               - ContainerName: teamspeak6
                 Condition: START
             Environment:
-              - Name: TS6_SETTINGS_GZIP_BASE64
-                Value: !Ref ServerSettingsGzipBase64
+              - Name: TS6_SETTINGS_S3_BUCKET
+                Value: !Ref ServerSettingsBucket
+              - Name: TS6_SETTINGS_S3_KEY
+                Value: !Ref ServerSettingsKey
+              - Name: TS6_SETTINGS_S3_VERSION
+                Value: !Ref ServerSettingsVersion
               - Name: TS6_WEBQUERY_URL
                 Value: http://127.0.0.1:10080
             Secrets:

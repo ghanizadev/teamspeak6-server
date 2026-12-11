@@ -41,12 +41,12 @@ jobs:
           npm test --prefix applier
           node --test tests/*.test.mjs
 
-      # Fails the build if the file is invalid or too large for a CloudFormation parameter.
-      - name: Validate and encode server settings
+      # Fails the build if the settings file is invalid.
+      - name: Validate server settings
         id: settings
         run: |
-          ENCODED="$(node applier/src/encode.mjs config/teamspeak/server-settings.yaml)"
-          echo "encoded=${ENCODED}" >> "$GITHUB_OUTPUT"
+          SHA256="$(node applier/src/prepare.mjs config/teamspeak/server-settings.yaml "$RUNNER_TEMP/server-settings.json")"
+          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -59,6 +59,36 @@ jobs:
         run: |
           aws cloudformation validate-template \
             --template-body file://infra/teamspeak6-ecs.yaml
+
+      # Uploads only when the content changed: every new S3 version replaces the task.
+      - name: Upload server settings to S3
+        id: upload
+        env:
+          KEY: server-settings.json
+          SHA256: ${{ steps.settings.outputs.sha256 }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+          BUCKET="teamspeak6-server-settings-${ACCOUNT_ID}"
+          if ! aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
+            aws s3api create-bucket --bucket "$BUCKET" --create-bucket-configuration "LocationConstraint=${AWS_REGION}" >/dev/null
+            aws s3api put-public-access-block --bucket "$BUCKET" \
+              --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+            aws s3api put-bucket-versioning --bucket "$BUCKET" --versioning-configuration Status=Enabled
+          fi
+          CURRENT_SHA="$(aws s3api head-object --bucket "$BUCKET" --key "$KEY" --query 'Metadata.sha256' --output text 2>/dev/null || true)"
+          if [ "$CURRENT_SHA" = "$SHA256" ]; then
+            VERSION="$(aws s3api head-object --bucket "$BUCKET" --key "$KEY" --query VersionId --output text)"
+            echo "Settings unchanged, reusing version $VERSION"
+          else
+            VERSION="$(aws s3api put-object --bucket "$BUCKET" --key "$KEY" \
+              --body "$RUNNER_TEMP/server-settings.json" --content-type application/json \
+              --metadata "sha256=${SHA256}" --query VersionId --output text)"
+            echo "Uploaded settings version $VERSION"
+          fi
+          echo "bucket=${BUCKET}" >> "$GITHUB_OUTPUT"
+          echo "key=${KEY}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Log in to Amazon ECR
         id: ecr
@@ -118,7 +148,9 @@ jobs:
               "TeamSpeakConfigBase64=${TS6_CONFIG_BASE64}" \
               "RoadieImage=${{ steps.roadie.outputs.image }}" \
               "ApplierImage=${{ steps.applier.outputs.image }}" \
-              "ServerSettingsGzipBase64=${{ steps.settings.outputs.encoded }}" \
+              "ServerSettingsBucket=${{ steps.upload.outputs.bucket }}" \
+              "ServerSettingsKey=${{ steps.upload.outputs.key }}" \
+              "ServerSettingsVersion=${{ steps.upload.outputs.version }}" \
               "${CFN_PARAMETER_OVERRIDES[@]}"
 
       # The applier runs inside the new task after deployment; fail the job if it did not exit 0.

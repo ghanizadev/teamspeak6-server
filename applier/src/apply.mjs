@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url";
-import { decodeSettings, validateSettings } from "./settings.mjs";
+import { validateSettings } from "./settings.mjs";
+import { loadSettings } from "./source.mjs";
 import { changedProperties, DEFERRED_SERVER_FIELDS, desiredServerProperties } from "./server-props.mjs";
 import { applyGroups } from "./groups.mjs";
 import { createWebQuery, waitForWebQuery } from "./webquery.mjs";
@@ -40,7 +41,7 @@ export async function applySettings(settings, client, { dryRun = false, log = co
 }
 
 async function main() {
-    const settings = decodeSettings(process.env.TS6_SETTINGS_GZIP_BASE64);
+    const settings = await loadSettings();
     const problems = validateSettings(settings);
     if (problems.length > 0) {
         throw new Error(`Settings are invalid:\n- ${problems.join("\n- ")}`);
@@ -50,8 +51,9 @@ async function main() {
         apiKey: process.env.TSSERVER_QUERY_ADMIN_API_KEY,
         serverId: Number(process.env.TS6_VIRTUAL_SERVER_ID ?? 1),
     });
-    await applySettings(settings, client, { dryRun: process.argv.includes("--dry-run") });
-    console.log("Settings applied.");
+    const dryRun = process.argv.includes("--dry-run");
+    await applySettings(settings, client, { dryRun });
+    console.log(dryRun ? "Dry run complete; nothing was changed." : "Settings applied.");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -3,11 +3,14 @@
   "private": true,
   "type": "module",
   "description": "Applies config/teamspeak/server-settings.yaml to a TeamSpeak 6 server through WebQuery",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
     "yaml": "^2.6.1"
