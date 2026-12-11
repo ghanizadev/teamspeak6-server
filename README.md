@@ -9,7 +9,7 @@ One Amazon Lightsail instance in São Paulo (`sa-east-1`) runs the whole server 
 | `roadie` | TS6 Roadie music bot, connects as a normal voice client |
 | `applier` | Applies `server-settings.yaml` through WebQuery, runs once per deploy and exits |
 
-`infra/teamspeak6-lightsail.yaml` (stack `teamspeak6-server-lightsail`) creates the instance, a separate data disk mounted at `/srv/ts6` with daily snapshots, a static IP, the firewall (UDP 9987, TCP 30033, TCP 22 only), an optional Route 53 `A` record such as `ts.ghaniza.dev`, and the Secrets Manager secrets. `deploy/` holds the Compose file and the scripts that run on the host.
+`infra/teamspeak6-lightsail.yaml` (stack `teamspeak6-server-lightsail`) creates the instance, a separate data disk mounted at `/srv/ts6` with daily snapshots, a static IP, the firewall (UDP 9987, TCP 30033, TCP 22 only), an optional Route 53 `A` record such as `ts.ghanizadev.com`, and the Secrets Manager secrets. `deploy/` holds the Compose file and the scripts that run on the host.
 
 Expected cost is about $12/month for the 2 GB instance plus about $2 for the 20 GB disk and its snapshots, $1.20 for three secrets, and $0.50 for the hosted zone.
 
@@ -38,7 +38,7 @@ If the server doesn't answer WebQuery within two minutes after an update, `deplo
 ## One-time setup
 
 1. **Deploy key.** Create an SSH key pair for the workflow, for example `ssh-keygen -t ed25519 -f ts6-deploy -C ts6-deploy -N ""`. In the repository's `Prod` environment, add the private key as the secret `LIGHTSAIL_SSH_PRIVATE_KEY` and the public key (the one line in `ts6-deploy.pub`) as the variable `LIGHTSAIL_DEPLOY_PUBLIC_KEY`. Keep the private key out of the repository.
-2. **Domain.** Create a Route 53 public hosted zone for `ghaniza.dev` and point the domain's name servers at it at your registrar. Add its ID as the variable `ROUTE53_HOSTED_ZONE_ID`, and optionally `TS_DOMAIN_NAME` (default `ts.ghaniza.dev`). Without a hosted zone ID the stack skips the record and you connect by IP.
+2. **Domain.** Create a Route 53 public hosted zone for `ghanizadev.com` and point the domain's name servers at it at your registrar. Add its ID as the variable `ROUTE53_HOSTED_ZONE_ID`, and optionally `TS_DOMAIN_NAME` (default `ts.ghanizadev.com`). Without a hosted zone ID the stack skips the record and you connect by IP.
 3. **IAM.** Apply `infra/teamspeak6-deploy-policy.json` to the deployment IAM user. It adds Lightsail, Route 53, reading the new secrets and `ecs:ExecuteCommand` for the migration.
 4. **Bundle names.** The template defaults to bundle `small_3_0` and blueprint `ubuntu_24_04`. Check they exist in São Paulo with `aws lightsail get-bundles --region sa-east-1` and `aws lightsail get-blueprints --region sa-east-1`, and change `config/parameters.json` if not.
 
@@ -49,7 +49,7 @@ The old ECS stack (`teamspeak6-server`, `infra/teamspeak6-ecs.yaml`) keeps runni
 1. Merge and let the deploy workflow run. It creates the Lightsail stack and starts MariaDB, but not TeamSpeak (the job shows a warning).
 2. Run **Actions → Migrate ECS data to Lightsail** and type `migrate`. It copies `/var/tsserver` (database with its `-wal` file, uploaded files, query lists) and the bot's data from the running ECS task through ECS Exec. On the host, `deploy/migrate.sh` lets TeamSpeak create its own MariaDB schema, copies every SQLite row into it with `deploy/migrate/sqlite-to-mariadb.mjs`, copies the files and starts everything. The server keeps its identity, channels, groups, clients, privilege keys and bans. Changes made on the ECS server after the copy are not carried over.
 3. Paste the YouTube cookies into the new secret `teamspeak6-server-lightsail-roadie-youtube-cookies` and rerun the deploy workflow.
-4. Connect to `ts.ghaniza.dev` (or the `StaticIpAddress` output) and check channels, groups and the bot.
+4. Connect to `ts.ghanizadev.com` (or the `StaticIpAddress` output) and check channels, groups and the bot.
 5. Delete the old stack: `aws cloudformation delete-stack --stack-name teamspeak6-server`. Its EFS file system is retained by design; delete it in the EFS console once you no longer need it as a backup. The settings bucket `teamspeak6-server-settings-<account-id>` is no longer used either.
 
 The migration was rehearsed with TeamSpeak 6 containers: a SQLite server with a channel named with an emoji, copied while running (most data still in the `-wal` file), came up on MariaDB with the same server identity, name and channels.
@@ -75,7 +75,7 @@ node applier/src/prepare.mjs config/teamspeak/server-settings.yaml /tmp/server-s
 
 ## Administrative access
 
-SSH in as `deploy` with the deploy key: `ssh -i ts6-deploy deploy@ts.ghaniza.dev`. From `/srv/ts6/deploy`:
+SSH in as `deploy` with the deploy key: `ssh -i ts6-deploy deploy@ts.ghanizadev.com`. From `/srv/ts6/deploy`:
 
 ```sh
 docker compose ps
@@ -86,7 +86,7 @@ docker compose --profile tools run --rm applier --dry-run
 WebQuery listens on the host's `127.0.0.1:10080` only. To use it from your machine, open a tunnel and keep it running:
 
 ```sh
-ssh -i ts6-deploy -N -L 10080:127.0.0.1:10080 deploy@ts.ghaniza.dev
+ssh -i ts6-deploy -N -L 10080:127.0.0.1:10080 deploy@ts.ghanizadev.com
 ```
 
 Read the API key from Secrets Manager (`secretsmanager:GetSecretValue`):

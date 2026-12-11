@@ -125,7 +125,7 @@ jobs:
             --parameter-overrides \
               "DeployPublicKey=${DEPLOY_PUBLIC_KEY}" \
               "HostedZoneId=${HOSTED_ZONE_ID}" \
-              "RecordName=${RECORD_NAME:-ts.ghaniza.dev}" \
+              "RecordName=${RECORD_NAME:-ts.ghanizadev.com}" \
               "${CFN_PARAMETER_OVERRIDES[@]}"
 
       - name: Read stack outputs and secrets

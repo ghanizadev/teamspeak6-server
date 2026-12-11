@@ -42,7 +42,7 @@ Parameters:
 
   RecordName:
     Type: String
-    Default: ts.ghaniza.dev
+    Default: ts.ghanizadev.com
     Description: DNS name that points at the server's static IP
 
 Conditions:
