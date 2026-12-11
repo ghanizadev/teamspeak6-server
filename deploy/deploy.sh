@@ -50,15 +50,6 @@ compose pull --quiet
 log "Starting MariaDB"
 docker compose up -d --wait mariadb
 
-# Never let TeamSpeak start on an empty or half-migrated database: it would create a new,
-# empty virtual server. scripts/migrate-to-mariadb.sh writes state/db-ready when it finishes.
-if [ ! -f "$STATE_DIR/db-ready" ]; then
-    log "WARNING: state/db-ready is missing, so TeamSpeak was not started."
-    log "Run the SQLite migration (README: Moving to Lightsail), or create the file to start on an empty database."
-    echo "::warning::TeamSpeak not started on the Lightsail host: the database migration hasn't run yet."
-    exit 0
-fi
-
 log "Starting the server and the bot"
 docker compose up -d --remove-orphans
 

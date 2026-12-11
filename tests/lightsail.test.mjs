@@ -43,10 +43,11 @@ test("the applier runs on demand inside the TeamSpeak network", () => {
     assert.match(applier, /TS6_WEBQUERY_URL: http:\/\/127\.0\.0\.1:10080/);
 });
 
-test("deploys never start TeamSpeak on an unmigrated database", () => {
-    const gate = deployScript.indexOf('if [ ! -f "$STATE_DIR/db-ready" ]');
+test("deploys start MariaDB before TeamSpeak", () => {
+    const db = deployScript.indexOf("docker compose up -d --wait mariadb");
     const start = deployScript.indexOf("docker compose up -d --remove-orphans");
-    assert.ok(gate > 0 && start > gate, "the db-ready check must come before starting the server");
+    assert.ok(db > 0 && start > db, "MariaDB must be up before the server starts");
+    assert.doesNotMatch(deployScript, /db-ready/);
 });
 
 test("the workflow never prints secrets and ships the settings as a file", () => {
