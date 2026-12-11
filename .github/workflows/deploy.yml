@@ -66,15 +66,12 @@ jobs:
         env:
           KEY: server-settings.json
           SHA256: ${{ steps.settings.outputs.sha256 }}
-          AWS_REGION: ${{ vars.AWS_REGION }}
         run: |
           ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
           BUCKET="teamspeak6-server-settings-${ACCOUNT_ID}"
-          if ! aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
-            aws s3api create-bucket --bucket "$BUCKET" --create-bucket-configuration "LocationConstraint=${AWS_REGION}" >/dev/null
-            aws s3api put-public-access-block --bucket "$BUCKET" \
-              --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
-            aws s3api put-bucket-versioning --bucket "$BUCKET" --versioning-configuration Status=Enabled
+          if ! aws s3api head-bucket --bucket "$BUCKET"; then
+            echo "::error::Settings bucket $BUCKET is missing or not accessible. Create it with versioning enabled."
+            exit 1
           fi
           CURRENT_SHA="$(aws s3api head-object --bucket "$BUCKET" --key "$KEY" --query 'Metadata.sha256' --output text 2>/dev/null || true)"
           if [ "$CURRENT_SHA" = "$SHA256" ]; then
@@ -85,6 +82,10 @@ jobs:
               --body "$RUNNER_TEMP/server-settings.json" --content-type application/json \
               --metadata "sha256=${SHA256}" --query VersionId --output text)"
             echo "Uploaded settings version $VERSION"
+          fi
+          if [ -z "$VERSION" ] || [ "$VERSION" = "None" ] || [ "$VERSION" = "null" ]; then
+            echo "::error::No S3 version ID for $KEY. Enable versioning on $BUCKET."
+            exit 1
           fi
           echo "bucket=${BUCKET}" >> "$GITHUB_OUTPUT"
           echo "key=${KEY}" >> "$GITHUB_OUTPUT"

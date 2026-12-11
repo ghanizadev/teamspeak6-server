@@ -14,8 +14,10 @@ import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { createServer } from "node:http";
 import { createWebQuery } from "../src/webquery.mjs";
 
-const settingsPath = fileURLToPath(new URL("../../config/teamspeak/server-settings.yaml", import.meta.url));
+// A full example exercising every section; the repository file mirrors the live server.
+const settingsPath = fileURLToPath(new URL("./fixtures/example-settings.yaml", import.meta.url));
 const repoSettings = () => parse(readFileSync(settingsPath, "utf8"));
+const liveSettingsPath = fileURLToPath(new URL("../../config/teamspeak/server-settings.yaml", import.meta.url));
 const noGroups = { serverGroups: new Map(), channelGroups: new Map() };
 
 /**
@@ -67,7 +69,8 @@ function fakeWebQuery({ info = {}, serverGroups = [], channelGroups = [], overri
     return { calls, commands, state, client: createWebQuery({ baseUrl: "http://127.0.0.1:10080/", apiKey: "test-key", fetch }) };
 }
 
-test("the repository settings file is valid and serializes to stable JSON", () => {
+test("the repository and example settings files are valid and serialize to stable JSON", () => {
+    assert.deepEqual(validateSettings(parse(readFileSync(liveSettingsPath, "utf8"))), []);
     assert.deepEqual(validateSettings(repoSettings()), []);
     const first = serializeSettings(repoSettings());
     assert.deepEqual(JSON.parse(first.json), repoSettings());
