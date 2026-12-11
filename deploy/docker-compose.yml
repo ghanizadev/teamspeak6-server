@@ -63,14 +63,18 @@ services:
     logging: *logging
 
   # Music bot. A crash restarts only the bot; it joins the server as a normal voice client.
+  # It shares the TeamSpeak container's network and connects to 127.0.0.1:9987, as it did in
+  # the ECS task. A bare hostname such as `teamspeak` is first looked up as a myTeamSpeak
+  # server nickname by the bot's TeamSpeak library, so it must not be used.
   roadie:
     image: ${ROADIE_IMAGE:?ROADIE_IMAGE is required}
     restart: unless-stopped
+    network_mode: service:teamspeak
     depends_on:
       - teamspeak
     environment:
       TSBOT_DATA: /data
-      TSBOT_SERVER_ADDRESS: teamspeak:9987
+      TSBOT_SERVER_ADDRESS: 127.0.0.1:9987
       YTDLP_COOKIES_FILE: /run/secrets/youtube-cookies.txt
     volumes:
       - /srv/ts6/roadie:/data

@@ -114,7 +114,7 @@ The data disk (`/srv/ts6`: MariaDB, TeamSpeak files, bot data) has daily automat
 
 ## Music bot (TS6 Roadie)
 
-The `roadie` container runs [TS6 Roadie](https://github.com/knkwebservices/ts6-roadie). It connects to the server as `teamspeak:9987` on the Compose network (`TSBOT_SERVER_ADDRESS` overrides the address in `bot/config.json`), so it needs no query access.
+The `roadie` container runs [TS6 Roadie](https://github.com/knkwebservices/ts6-roadie). It shares the TeamSpeak container's network and connects to `127.0.0.1:9987`, as it did in the ECS task, so it needs no query access. Don't point it at a bare hostname such as `teamspeak`: its TeamSpeak library first looks a dotless name up as a myTeamSpeak server nickname. Each deploy checks that the bot joined and prints its log if it didn't.
 
 - `bot/Dockerfile` builds the image (Roadie version and yt-dlp version are build arguments). `bot/config.json` is baked into the image.
 - The deploy workflow builds and pushes the image to the ECR repository `teamspeak6-server-roadie`, tagged with the git hash of the `bot/` folder, so it is rebuilt only when something in `bot/` changes.

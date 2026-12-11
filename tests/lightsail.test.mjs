@@ -61,3 +61,10 @@ test("the mounted config files stay readable by the container users", () => {
     assert.match(deployScript, /chmod 644 tsserver\.yaml server-settings\.json/);
     assert.match(workflow, /chmod 644 deploy\/tsserver\.yaml/);
 });
+
+test("the bot reaches the server on loopback and the deploy checks that it joined", () => {
+    const roadie = compose.split("  roadie:\n")[1].split("\n\n")[0];
+    assert.match(roadie, /network_mode: service:teamspeak/);
+    assert.match(roadie, /TSBOT_SERVER_ADDRESS: 127\.0\.0\.1:9987/);
+    assert.match(deployScript, /Roadie joined the server/);
+});
