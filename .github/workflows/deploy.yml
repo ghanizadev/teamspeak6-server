@@ -153,6 +153,8 @@ jobs:
             echo "APPLIER_IMAGE=${{ steps.applier.outputs.image }}"
           } > deploy/.env.next
           cp config/teamspeak/tsserver.yaml deploy/tsserver.yaml
+          # umask 077 above would make it 600; TeamSpeak runs as uid 9987 and must read it.
+          chmod 644 deploy/tsserver.yaml
 
       - name: Set up SSH
         env:

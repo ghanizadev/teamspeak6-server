@@ -22,6 +22,8 @@ compose() { docker compose --profile tools "$@"; }
 [ -f .env ] && cp .env "$STATE_DIR/env.previous"
 mv .env.next .env
 chmod 600 .env
+# Containers run as other users (TeamSpeak uid 9987, the applier) and only read these.
+chmod 644 tsserver.yaml server-settings.json
 set -a
 # shellcheck disable=SC1091
 . ./.env
