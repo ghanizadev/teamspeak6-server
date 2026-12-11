@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=./tsserver.schema.json
 # Version-controlled TeamSpeak 6 server settings.
 # Runtime state and the database are stored separately on EFS at /var/tsserver.
 server:

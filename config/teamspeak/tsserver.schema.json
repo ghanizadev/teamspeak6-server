@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TeamSpeak 6 Server Configuration",
+  "description": "Configuration file schema based on the TeamSpeak 6 server configuration reference: https://github.com/teamspeak/teamspeak6-server/blob/main/CONFIG.md",
+  "type": "object",
+  "properties": {
+    "server": {
+      "type": "object",
+      "description": "Core server, logging, file transfer, database, and query settings.",
+      "properties": {
+        "license-path": { "type": "string", "description": "Directory containing the server license file." },
+        "default-voice-port": { "$ref": "#/$defs/port", "description": "Default UDP voice port for the first virtual server." },
+        "voice-ip": { "$ref": "#/$defs/addressList", "description": "Address or addresses to bind the voice service to." },
+        "machine-id": { "type": "string", "description": "Identifier distinguishing this instance when instances share a database." },
+        "threads-voice-udp": { "type": "integer", "minimum": 0, "maximum": 32, "description": "UDP socket send and receive threads; 0 derives the value from CPU cores." },
+        "log-path": { "type": "string", "description": "Directory where log files are stored." },
+        "log-append": { "$ref": "#/$defs/flag", "description": "Write one continuously growing log file per virtual server." },
+        "log-timezone": { "type": "string", "enum": ["utc", "local"], "description": "Time zone used for log timestamps." },
+        "no-default-virtual-server": { "$ref": "#/$defs/flag", "description": "Do not create a default virtual server when the database has none." },
+        "filetransfer-port": { "$ref": "#/$defs/port", "description": "TCP port used for file transfers." },
+        "filetransfer-ip": { "$ref": "#/$defs/addressList", "description": "Address or addresses to bind the file transfer service to." },
+        "clear-database": { "$ref": "#/$defs/flag", "description": "Reset the database, deleting its servers, clients, and other data." },
+        "no-permission-update": { "$ref": "#/$defs/flag", "description": "Do not apply permission changes during server updates." },
+        "http-proxy": { "type": "string", "description": "Proxy server used for external connections." },
+        "accept-license": { "type": "string", "enum": ["accept"], "description": "Confirms acceptance of the server license agreement." },
+        "crashdump-path": { "type": "string", "description": "Directory where crash dumps are written." },
+        "daemon": { "$ref": "#/$defs/flag", "description": "Run the server in the background." },
+        "pid-file": { "type": "string", "description": "File to which the process ID is written." },
+        "hints-enabled": { "$ref": "#/$defs/flag", "description": "Enable permission hints." },
+        "maxmind-db-path": { "type": "string", "description": "Path to the MaxMind GeoIP database." },
+        "database": {
+          "type": "object",
+          "properties": {
+            "plugin": { "type": "string", "description": "Database plugin, such as sqlite3 or mariadb." },
+            "sql-path": { "type": "string", "description": "Directory containing SQL queries used by the server." },
+            "sql-create-path": { "type": "string", "description": "Subdirectory containing database creation scripts; empty selects the plugin default." },
+            "client-keep-days": { "type": "integer", "description": "Number of days to keep client records in the database." },
+            "config": {
+              "type": "object",
+              "properties": {
+                "skip-integrity-check": { "$ref": "#/$defs/flag", "description": "Skip the SQLite database integrity check at startup." },
+                "host": { "type": "string", "description": "Database hostname or IP address." },
+                "port": { "$ref": "#/$defs/port", "description": "Database port." },
+                "socket": { "type": "string", "description": "Database socket file." },
+                "timeout": { "type": "integer", "minimum": 1, "maximum": 432000, "description": "Database connection timeout in seconds." },
+                "name": { "type": "string", "description": "Database name." },
+                "username": { "type": "string", "description": "Database username." },
+                "password": { "type": "string", "description": "Database password." },
+                "connections": { "type": "integer", "minimum": 2, "maximum": 100, "description": "Number of database connections." },
+                "log-queries": { "$ref": "#/$defs/flag", "description": "Log SQL queries." }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "query": {
+          "type": "object",
+          "properties": {
+            "pool-size": { "type": "integer", "minimum": 0, "maximum": 32, "description": "Query command processing threads; 0 uses one thread." },
+            "log-timing": { "type": "integer", "minimum": 0, "maximum": 31556952, "description": "Interval in seconds for query statistics logging; 0 disables it." },
+            "ip-allow-list": { "type": "string", "description": "Path to the list of addresses exempt from query flood protection." },
+            "ip-block-list": { "type": "string", "description": "Path to the list of addresses blocked from the query interface." },
+            "admin-password": { "type": "string", "description": "Password override for the built-in serveradmin query account." },
+            "admin-api-key": { "type": "string", "description": "Web Query API key for the built-in serveradmin account." },
+            "log-commands": { "$ref": "#/$defs/flag", "description": "Log every command received on the query interface." },
+            "skip-brute-force-check": { "$ref": "#/$defs/flag", "description": "Skip brute force checking for query connections." },
+            "buffer-mb": { "type": "integer", "minimum": 20, "maximum": 100, "description": "Memory allocated for query connection buffering, in megabytes." },
+            "documentation-path": { "type": "string", "description": "Directory containing ServerQuery documentation files." },
+            "timeout": { "type": "integer", "description": "Timeout in seconds before query connections expire." },
+            "ssh": {
+              "type": "object",
+              "properties": {
+                "enable": { "$ref": "#/$defs/flag", "description": "Enable the SSH query interface." },
+                "port": { "$ref": "#/$defs/port", "description": "SSH query port." },
+                "ip": { "$ref": "#/$defs/addressList", "description": "Address or addresses for the SSH query interface." },
+                "rsa-key": { "type": "string", "description": "Path to the SSH RSA host key." },
+                "allow-guest": { "$ref": "#/$defs/flag", "description": "Allow unauthenticated guest sessions on SSH query." }
+              },
+              "additionalProperties": false
+            },
+            "http": {
+              "type": "object",
+              "properties": {
+                "enable": { "$ref": "#/$defs/flag", "description": "Enable the HTTP query interface." },
+                "port": { "$ref": "#/$defs/port", "description": "HTTP query port." },
+                "ip": { "$ref": "#/$defs/addressList", "description": "Address or addresses for the HTTP query interface." },
+                "allow-guest": { "$ref": "#/$defs/flag", "description": "Allow unauthenticated guest requests on the Web Query interface." }
+              },
+              "additionalProperties": false
+            },
+            "https": {
+              "type": "object",
+              "properties": {
+                "enable": { "$ref": "#/$defs/flag", "description": "Enable the HTTPS query interface." },
+                "port": { "$ref": "#/$defs/port", "description": "HTTPS query port." },
+                "ip": { "$ref": "#/$defs/addressList", "description": "Address or addresses for the HTTPS query interface." },
+                "certificate": { "type": "string", "description": "Path to the HTTPS certificate file." },
+                "private-key": { "type": "string", "description": "Path to the private key used with the HTTPS certificate." }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "net": {
+      "type": "object",
+      "properties": {
+        "socket-receive-buffer": { "type": "integer", "minimum": 65536, "maximum": 67108864, "description": "UDP receive buffer size in bytes; the operating system may clamp it." },
+        "socket-send-buffer": { "type": "integer", "minimum": 65536, "maximum": 67108864, "description": "UDP send buffer size in bytes; the operating system may clamp it." }
+      },
+      "additionalProperties": false
+    },
+    "threads": {
+      "type": "object",
+      "properties": {
+        "command": { "type": "integer", "minimum": 0, "maximum": 255, "description": "Per-virtual-server command task limit; 0 shares the pool across virtual servers." },
+        "voice": { "$ref": "#/$defs/threadLimit" },
+        "ack": { "$ref": "#/$defs/threadLimit" },
+        "ping": { "$ref": "#/$defs/threadLimit" },
+        "init": { "$ref": "#/$defs/threadLimit" },
+        "pool-command": { "type": "integer", "minimum": 0, "maximum": 255, "description": "Shared command thread pool size; 0 selects the server default." },
+        "pool-voice": { "$ref": "#/$defs/poolThreadLimit" },
+        "pool-ack": { "$ref": "#/$defs/poolThreadLimit" },
+        "pool-ping": { "$ref": "#/$defs/poolThreadLimit" },
+        "pool-init": { "$ref": "#/$defs/poolThreadLimit" },
+        "socket-read-depth": { "type": "integer", "minimum": 1, "maximum": 32, "description": "Concurrent receives per UDP socket." },
+        "virtual-servers": {
+          "type": "array",
+          "description": "Per-virtual-server task limits. Each entry identifies a virtual server by ID.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "integer", "description": "Virtual server ID." },
+              "command": { "type": "integer", "minimum": 1, "maximum": 255 },
+              "voice": { "type": "integer", "minimum": 1, "maximum": 64 },
+              "ack": { "type": "integer", "minimum": 1, "maximum": 64 },
+              "ping": { "type": "integer", "minimum": 1, "maximum": 64 },
+              "init": { "type": "integer", "minimum": 1, "maximum": 64 }
+            },
+            "required": ["id"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "enable": { "$ref": "#/$defs/flag", "description": "Enable the unauthenticated Prometheus metrics endpoint." },
+        "port": { "$ref": "#/$defs/port", "description": "Prometheus metrics endpoint port." },
+        "ip": { "$ref": "#/$defs/addressList", "description": "Address or addresses for the metrics endpoint; defaults to loopback." },
+        "voice": { "$ref": "#/$defs/flag", "description": "Add per-packet voice diagnostics." }
+      },
+      "additionalProperties": false
+    },
+    "s3ft": {
+      "type": "object",
+      "properties": {
+        "enabled": { "$ref": "#/$defs/flag", "description": "Enable S3-compatible file transfer storage." },
+        "access-key": { "type": "string", "description": "Access key for the S3 service." },
+        "secret-key": { "type": "string", "description": "Secret key for the S3 service." },
+        "bucket": { "type": "string", "description": "S3 bucket used to store channel files." },
+        "domain": { "type": "string", "description": "S3 service endpoint domain." },
+        "account-id": { "type": "string", "description": "Optional account ID required by some S3 providers." },
+        "region": { "type": "string", "description": "Region containing the bucket." },
+        "presigned-url-expiration": { "type": "integer", "minimum": 1, "description": "Presigned URL lifetime in seconds." }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "flag": {
+      "type": "integer",
+      "enum": [0, 1],
+      "description": "Boolean switch encoded as 0 (off) or 1 (on), as in the server-generated YAML."
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "addressList": {
+      "description": "One or more IP addresses. The server accepts a comma-separated string or a YAML list.",
+      "oneOf": [
+        { "type": "string" },
+        { "type": "array", "items": { "type": "string" } }
+      ]
+    },
+    "threadLimit": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 64,
+      "description": "Per-virtual-server task limit; 0 shares the pool across virtual servers."
+    },
+    "poolThreadLimit": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 64,
+      "description": "Shared packet processing pool size; 0 selects the server default."
+    }
+  }
+}
