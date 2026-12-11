@@ -1,0 +1,273 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
+import { applySettings } from "../src/apply.mjs";
+import { changedProperties, desiredServerProperties, UNLIMITED } from "../src/server-props.mjs";
+import { serializeSettings, validateSettings } from "../src/settings.mjs";
+import { loadSettings, loadSettingsFromS3 } from "../src/source.mjs";
+import { GetObjectCommand } from "@aws-sdk/client-s3";
+import { createServer } from "node:http";
+import { createWebQuery } from "../src/webquery.mjs";
+
+// A full example exercising every section; the repository file mirrors the live server.
+const settingsPath = fileURLToPath(new URL("./fixtures/example-settings.yaml", import.meta.url));
+const repoSettings = () => parse(readFileSync(settingsPath, "utf8"));
+const liveSettingsPath = fileURLToPath(new URL("../../config/teamspeak/server-settings.yaml", import.meta.url));
+const noGroups = { serverGroups: new Map(), channelGroups: new Map() };
+
+/**
+ * A stateful fake WebQuery. `state` holds server info and groups; `overrides` maps command
+ * names to a fixed body, or to undefined to make the command fail. Records every call.
+ */
+function fakeWebQuery({ info = {}, serverGroups = [], channelGroups = [], overrides = {} } = {}) {
+    const state = {
+        info: { ...info },
+        groups: {
+            server: serverGroups.map((g) => ({ type: "1", perms: [], ...g })),
+            channel: channelGroups.map((g) => ({ type: "1", perms: [], ...g })),
+        },
+    };
+    const group = (kind, id) => state.groups[kind].find((g) => g.id === Number(id));
+    const addGroup = (kind, name) => {
+        const id = 100 + state.groups.server.length + state.groups.channel.length;
+        state.groups[kind].push({ id, name, type: "1", perms: [] });
+        return id;
+    };
+    const setPerm = (kind, id, { permsid, permvalue, permnegated = 0, permskip = 0 }) => {
+        const perms = group(kind, id).perms.filter((p) => p.permsid !== permsid);
+        perms.push({ permsid, permvalue: String(permvalue), permnegated: String(permnegated), permskip: String(permskip) });
+        group(kind, id).perms = perms;
+    };
+    const handlers = {
+        serverinfo: () => [state.info],
+        serveredit: (body) => Object.assign(state.info, body) && [],
+        servergrouplist: () => state.groups.server.map((g) => ({ sgid: String(g.id), name: g.name, type: g.type })),
+        channelgrouplist: () => state.groups.channel.map((g) => ({ cgid: String(g.id), name: g.name, type: g.type })),
+        servergroupadd: (body) => [{ sgid: String(addGroup("server", body.name)) }],
+        channelgroupadd: (body) => [{ cgid: String(addGroup("channel", body.name)) }],
+        servergrouppermlist: (body) => group("server", body.sgid).perms,
+        channelgrouppermlist: (body) => group("channel", body.cgid).perms,
+        servergroupaddperm: ({ sgid, ...perm }) => setPerm("server", sgid, perm) ?? [],
+        channelgroupaddperm: ({ cgid, ...perm }) => setPerm("channel", cgid, perm) ?? [],
+    };
+    const calls = [];
+    const fetch = async (url, options) => {
+        const command = url.split("/").pop();
+        const body = JSON.parse(options.body);
+        calls.push({ url, command, headers: options.headers, body });
+        const handler = command in overrides ? overrides[command] : handlers[command];
+        if (handler === undefined) return Response.json({ status: { code: 1538, message: "invalid command" } });
+        const result = typeof handler === "function" ? handler(body) : handler;
+        return Response.json({ status: { code: 0, message: "ok" }, body: result });
+    };
+    const commands = (name) => calls.filter((call) => call.command === name);
+    return { calls, commands, state, client: createWebQuery({ baseUrl: "http://127.0.0.1:10080/", apiKey: "test-key", fetch }) };
+}
+
+test("the repository and example settings files are valid and serialize to stable JSON", () => {
+    assert.deepEqual(validateSettings(parse(readFileSync(liveSettingsPath, "utf8"))), []);
+    assert.deepEqual(validateSettings(repoSettings()), []);
+    const first = serializeSettings(repoSettings());
+    assert.deepEqual(JSON.parse(first.json), repoSettings());
+    assert.equal(serializeSettings(repoSettings()).sha256, first.sha256, "same content, same hash");
+    assert.match(first.sha256, /^[0-9a-f]{64}$/);
+});
+
+test("settings are read from the exact S3 version, or from a local file for dry runs", async () => {
+    const sent = [];
+    const client = {
+        send: async (command) => {
+            sent.push(command);
+            return { Body: { transformToString: async () => serializeSettings(repoSettings()).json } };
+        },
+    };
+    const env = { TS6_SETTINGS_S3_BUCKET: "bucket", TS6_SETTINGS_S3_KEY: "server-settings.json", TS6_SETTINGS_S3_VERSION: "v2" };
+    assert.deepEqual(await loadSettings(env, { client }), repoSettings());
+    assert.ok(sent[0] instanceof GetObjectCommand);
+    assert.deepEqual(sent[0].input, { Bucket: "bucket", Key: "server-settings.json", VersionId: "v2" });
+
+    await assert.rejects(loadSettingsFromS3({ bucket: "bucket", key: "k", client }), /TS6_SETTINGS_S3_VERSION/);
+    assert.deepEqual(await loadSettings({ ...env, TS6_SETTINGS_FILE: settingsPath }, { client }), repoSettings());
+    assert.equal(sent.length, 1, "a local file wins over S3");
+});
+
+test("validation reports schema errors and unknown group references", () => {
+    const settings = repoSettings();
+    settings.server["max-clients"] = 0;
+    settings.server["default-groups"].server = "Nobody";
+    settings.clients[0]["server-groups"] = ["Ghosts"];
+    const schemaProblems = validateSettings(settings);
+    assert.ok(schemaProblems.some((p) => p.includes("/server/max-clients")), schemaProblems.join("\n"));
+
+    settings.server["max-clients"] = 64;
+    const referenceProblems = validateSettings(settings);
+    assert.ok(referenceProblems.some((p) => p.includes('"Nobody"')));
+    assert.ok(referenceProblems.some((p) => p.includes('"Ghosts"')));
+});
+
+test("server block maps to virtualserver properties", () => {
+    const properties = desiredServerProperties(repoSettings().server, noGroups);
+    assert.equal(properties.virtualserver_name, "Example Community Server");
+    assert.equal(properties.virtualserver_maxclients, 64);
+    assert.equal(properties.virtualserver_codec_encryption_mode, 0);
+    assert.equal(properties.virtualserver_hostmessage_mode, 2);
+    assert.equal(properties.virtualserver_hostbanner_mode, 2);
+    assert.equal(properties.virtualserver_max_upload_total_bandwidth, UNLIMITED);
+    assert.equal(properties.virtualserver_upload_quota, "4294967295", "quotas use the 32-bit unlimited value");
+    assert.equal(properties.virtualserver_weblist_enabled, 0);
+    assert.equal(properties.virtualserver_log_query, 0);
+    assert.equal(properties.virtualserver_log_client, 1);
+    assert.equal(properties.virtualserver_password, undefined, "secrets are never sent in phase 1");
+});
+
+test("default groups resolve by name and are skipped with a warning when missing", () => {
+    const warnings = [];
+    const properties = desiredServerProperties(
+        repoSettings().server,
+        { serverGroups: new Map([["Guests", 8]]), channelGroups: new Map([["Voice", 4]]) },
+        (message) => warnings.push(message),
+    );
+    assert.equal(properties.virtualserver_default_server_group, 8);
+    assert.equal(properties.virtualserver_default_channel_group, 4);
+    assert.equal(properties.virtualserver_default_channel_admin_group, undefined);
+    assert.match(warnings.join("\n"), /Channel Operators/);
+});
+
+test("only changed properties are sent", () => {
+    const changes = changedProperties(
+        { virtualserver_name: "A", virtualserver_maxclients: 64, virtualserver_weblist_enabled: 0 },
+        { virtualserver_name: "A", virtualserver_maxclients: "32", virtualserver_weblist_enabled: "0" },
+    );
+    assert.deepEqual(changes, { virtualserver_maxclients: 64 });
+});
+
+test("apply sends one serveredit with the differences, authenticated with the API key", async () => {
+    const fake = fakeWebQuery({ info: { virtualserver_name: "Old name", virtualserver_maxclients: "64" } });
+    const changes = await applySettings(repoSettings(), fake.client, { log: () => {} });
+
+    assert.equal(changes.virtualserver_name, "Example Community Server");
+    assert.equal(changes.virtualserver_maxclients, undefined);
+    const edits = fake.commands("serveredit");
+    assert.equal(edits.length, 1);
+    assert.equal(edits[0].url, "http://127.0.0.1:10080/1/serveredit");
+    assert.equal(edits[0].headers["x-api-key"], "test-key");
+    assert.deepEqual(edits[0].body, changes);
+});
+
+test("missing groups are created with their permissions, and default groups point at them", async () => {
+    const fake = fakeWebQuery({
+        serverGroups: [{ id: 8, name: "Guests" }, { id: 2, name: "Guests", type: "0" }],
+        channelGroups: [{ id: 4, name: "Voice" }],
+    });
+    const changes = await applySettings(repoSettings(), fake.client, { log: () => {} });
+
+    assert.deepEqual(fake.commands("servergroupadd").map((c) => c.body), [{ name: "Administrators", type: 1 }]);
+    assert.deepEqual(fake.commands("channelgroupadd").map((c) => c.body), [{ name: "Channel Operators", type: 1 }]);
+    const admins = fake.state.groups.server.find((g) => g.name === "Administrators");
+    assert.deepEqual(
+        admins.perms.map((p) => [p.permsid, p.permvalue]).sort(),
+        [["b_virtualserver_modify_name", "1"], ["i_client_kick_from_server_power", "75"], ["i_group_sort_id", "100"]],
+    );
+    const operators = fake.state.groups.channel.find((g) => g.name === "Channel Operators");
+    assert.ok(fake.commands("channelgroupaddperm").every((c) => !("permnegated" in c.body)), "channel groups take no negate/skip");
+    assert.equal(changes.virtualserver_default_server_group, 8, "the regular group wins over a query group of the same name");
+    assert.equal(changes.virtualserver_default_channel_admin_group, operators.id);
+});
+
+test("a second run changes nothing", async () => {
+    const fake = fakeWebQuery({ serverGroups: [{ id: 8, name: "Guests" }], channelGroups: [{ id: 4, name: "Voice" }] });
+    await applySettings(repoSettings(), fake.client, { log: () => {} });
+    const callsAfterFirstRun = fake.calls.length;
+
+    const changes = await applySettings(repoSettings(), fake.client, { log: () => {} });
+    assert.deepEqual(changes, {});
+    const writes = fake.calls.slice(callsAfterFirstRun).filter((c) => /add|edit/.test(c.command));
+    assert.deepEqual(writes, []);
+});
+
+test("changed permission values are updated and unlisted permissions are left alone", async () => {
+    const fake = fakeWebQuery({
+        serverGroups: [{ id: 8, name: "Guests", perms: [
+            { permsid: "i_client_max_channel_subscriptions", permvalue: "5", permnegated: "0", permskip: "0" },
+            { permsid: "b_unlisted", permvalue: "1", permnegated: "0", permskip: "0" },
+        ] }],
+    });
+    await applySettings(repoSettings(), fake.client, { log: () => {} });
+    const guests = fake.state.groups.server.find((g) => g.id === 8);
+    assert.equal(guests.perms.find((p) => p.permsid === "i_client_max_channel_subscriptions").permvalue, "10");
+    assert.ok(guests.perms.some((p) => p.permsid === "b_unlisted"), "additive: nothing is removed");
+});
+
+test("dry run and unchanged settings send no writes", async () => {
+    const settings = { version: 1, server: { name: "Same" }, groups: { server: [], channel: [] }, channels: [] };
+    const fake = fakeWebQuery({ info: { virtualserver_name: "Same" } });
+    assert.deepEqual(await applySettings(settings, fake.client, { log: () => {} }), {});
+
+    settings.server.name = "Different";
+    settings.groups.server = [{ name: "New", "sort-order": 5, permissions: [] }];
+    const log = [];
+    await applySettings(settings, fake.client, { dryRun: true, log: (m) => log.push(m) });
+    assert.deepEqual(fake.calls.filter((c) => /add|edit/.test(c.command)), []);
+    assert.match(log.join("\n"), /Would create server group "New"/);
+    assert.match(log.join("\n"), /Would change 1 server property/);
+});
+
+test("apply waits for WebQuery, then fails if it never answers", async () => {
+    let attempts = 0;
+    const fetch = async () => {
+        attempts++;
+        throw new Error("connection refused");
+    };
+    const client = createWebQuery({ baseUrl: "http://127.0.0.1:10080", apiKey: "k", fetch });
+    await assert.rejects(
+        applySettings(repoSettings(), client, { log: () => {}, waitOptions: { attempts: 3, delayMs: 0 } }),
+        /did not become available/,
+    );
+    assert.equal(attempts, 3);
+});
+
+test("a non-zero WebQuery status fails the apply", async () => {
+    const fake = fakeWebQuery({ overrides: { serveredit: undefined } });
+    await assert.rejects(applySettings(repoSettings(), fake.client, { log: () => {} }), /serveredit failed with code 1538/);
+});
+
+test("prepare CLI writes minified JSON, prints its hash, and rejects invalid files", (t) => {
+    const script = fileURLToPath(new URL("../src/prepare.mjs", import.meta.url));
+    const dir = mkdtempSync(join(tmpdir(), "prepare-test-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const output = join(dir, "settings.json");
+
+    const ok = spawnSync(process.execPath, [script, settingsPath, output], { encoding: "utf8" });
+    assert.equal(ok.status, 0, ok.stderr);
+    const json = readFileSync(output, "utf8");
+    assert.deepEqual(JSON.parse(json), repoSettings());
+    assert.equal(ok.stdout, serializeSettings(repoSettings()).sha256);
+
+    const bad = spawnSync(process.execPath, [script, fileURLToPath(new URL("../package.json", import.meta.url)), output], { encoding: "utf8" });
+    assert.equal(bad.status, 1);
+});
+
+test("the default transport reaches WebQuery on port 10080, which fetch() refuses", async (t) => {
+    const received = [];
+    const server = createServer((request, response) => {
+        let body = "";
+        request.on("data", (chunk) => (body += chunk));
+        request.on("end", () => {
+            received.push({ url: request.url, key: request.headers["x-api-key"], body: JSON.parse(body) });
+            response.setHeader("content-type", "application/json");
+            response.end(JSON.stringify({ status: { code: 0, message: "ok" }, body: [{ virtualserver_name: "Live" }] }));
+        });
+    });
+    await new Promise((resolve, reject) => server.once("error", reject).listen(10080, "127.0.0.1", resolve));
+    t.after(() => server.close());
+
+    await assert.rejects(fetch("http://127.0.0.1:10080/1/serverinfo", { method: "POST" }), /fetch failed/);
+    const client = createWebQuery({ baseUrl: "http://127.0.0.1:10080", apiKey: "test-key" });
+    assert.deepEqual(await client.call("serverinfo"), [{ virtualserver_name: "Live" }]);
+    assert.deepEqual(received, [{ url: "/1/serverinfo", key: "test-key", body: {} }]);
+});

@@ -4,14 +4,29 @@
 
 `config/teamspeak/tsserver.yaml` controls TeamSpeak process settings such as ports. The task writes it to `/var/tsserver/tsserver.yaml` before starting the server.
 
-Virtual server settings are configured separately, but are not currently applied automatically because the `apply-server-settings` container is commented out:
+`config/teamspeak/server-settings.yaml` holds the declarative virtual-server settings: server details, groups and permissions, channels, clients, moderation, and assets. It is validated by `server-settings.schema.json` next to it, a curated subset of TeamSpeak 6 API-backed settings rather than a complete catalog of every editable property. `tsserver.yaml` has its own `tsserver.schema.json`. On every deployment the workflow validates the file and converts it to minified JSON. It uploads the JSON as `server-settings.json` to the private, versioned S3 bucket `teamspeak6-server-settings-<account-id>`, but only when its SHA-256 differs from the stored copy. The bucket must already exist with versioning enabled; otherwise the deployment fails. The workflow then passes the bucket, key and version ID as CloudFormation parameters. After the server starts, the `settings-applier` sidecar in the task downloads that exact version, applies it through WebQuery on `127.0.0.1:10080`, logs what it changed to the `settings-applier` log stream, and exits. The task role can read only that object. WebQuery is never exposed outside the task.
 
-- `config/teamspeak/server-name.txt` contains the name shown in TeamSpeak.
-- `config/teamspeak/welcome-message.txt` contains the message clients see when they connect. Use plain text or TeamSpeak formatting tags such as `[b]bold[/b]`; Markdown syntax is not rendered by TeamSpeak.
+The applier only creates and updates values; it never deletes anything the file does not list. Values in the file replace changes made in the TeamSpeak client on the next deployment. Currently the `server` block (except `password-secret-ref` and `icon-file`) and `groups` are applied. Groups are matched by name among regular groups (type 1); a missing group is created, and its listed permissions and `sort-order` (`i_group_sort_id`) are added or updated. Permissions a group already has but the file does not list are kept, and `grant` is not applied yet. `channels`, `clients` and `moderation` are validated but not applied yet.
 
-If re-enabled, the internal task container applies these values through TeamSpeak WebQuery after the server starts, replacing changes made in the TeamSpeak client on the next deployment. The deployment passes `scripts/apply-server-settings.mjs` to the container as a gzip-compressed, base64-encoded CloudFormation parameter (at most 4096 characters); the stock Node image does not contain repository files. WebQuery listens only on the task's loopback interface and is not exposed through the security group. Its generated API key is kept in AWS Secrets Manager.
+TeamSpeak's built-in groups are named `Guest`, `Normal`, `Server Admin`, `Channel Admin` and so on. A name in the file that does not match one exactly creates a new group.
 
-Keep credentials and other secrets out of the configuration files. Base64 is only used to pass the welcome message safely through CloudFormation; it is not encryption.
+Changing the settings file creates a new S3 version, which changes the task definition, so ECS replaces the task and the server is briefly offline. To check the file locally:
+
+```sh
+npm ci --prefix applier
+npm test --prefix applier
+node applier/src/prepare.mjs config/teamspeak/server-settings.yaml /tmp/server-settings.json
+```
+
+To preview changes against the live server through the WebQuery tunnel, without applying them:
+
+```sh
+TS6_SETTINGS_FILE=config/teamspeak/server-settings.yaml \
+TSSERVER_QUERY_ADMIN_API_KEY="<key from Secrets Manager>" \
+node applier/src/apply.mjs --dry-run
+```
+
+Keep credentials and other secrets out of the configuration files; the settings bucket is private but not a secret store.
 
 ## Static connection addresses
 
@@ -119,33 +134,15 @@ This triggers an ECS deployment and temporarily leaves the service without a loa
 
 ## Manual PowerShell deployment
 
-The manual deployment must pass the repository files as CloudFormation parameters and include `CAPABILITY_IAM` for the task execution role:
+The manual deployment must pass the repository files as CloudFormation parameters and include `CAPABILITY_IAM` for the task execution role. `RoadieImage`, `ApplierImage` and the `ServerSettings*` parameters keep their previous values unless you pass them, so a manual deployment reapplies the last settings uploaded by the workflow:
 
 ```powershell
 $configBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("config/teamspeak/tsserver.yaml"))
-$serverName = [IO.File]::ReadAllText("config/teamspeak/server-name.txt").TrimEnd([char[]]@("`r", "`n"))
-$welcomeMessageBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("config/teamspeak/welcome-message.txt"))
-$scriptBytes = [IO.File]::ReadAllBytes("scripts/apply-server-settings.mjs")
-$compressedScript = [IO.MemoryStream]::new()
-$gzip = [IO.Compression.GZipStream]::new($compressedScript, [IO.Compression.CompressionMode]::Compress, $true)
-try {
-  $gzip.Write($scriptBytes, 0, $scriptBytes.Length)
-} finally {
-  $gzip.Dispose()
-}
-$settingsScriptGzipBase64 = [Convert]::ToBase64String($compressedScript.ToArray())
-$compressedScript.Dispose()
-if ($settingsScriptGzipBase64.Length -eq 0 -or $settingsScriptGzipBase64.Length -gt 4096) {
-  throw "Compressed settings applier script must encode to between 1 and 4096 characters"
-}
 $baseParameters = Get-Content -Raw "config/parameters.json" | ConvertFrom-Json
 $parameterOverrides = @(
   "VpcId=$env:AWS_VPC_ID"
   "PublicSubnetIds=$env:AWS_PUBLIC_SUBNET_IDS"
   "TeamSpeakConfigBase64=$configBase64"
-  "TeamSpeakServerName=$serverName"
-  "TeamSpeakWelcomeMessageBase64=$welcomeMessageBase64"
-  "TeamSpeakSettingsScriptGzipBase64=$settingsScriptGzipBase64"
 )
 $parameterOverrides += @($baseParameters | ForEach-Object { "$($_.ParameterKey)=$($_.ParameterValue)" })
 

@@ -196,13 +196,28 @@
       "Resource": "*"
     },
     {
+      "Sid": "ServerSettingsBucket",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::teamspeak6-server-settings-885763623365"
+    },
+    {
+      "Sid": "ServerSettingsObject",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject"
+      ],
+      "Resource": "arn:aws:s3:::teamspeak6-server-settings-885763623365/server-settings.json"
+    },
+    {
       "Sid": "EcrLogin",
       "Effect": "Allow",
       "Action": "ecr:GetAuthorizationToken",
       "Resource": "*"
     },
     {
-      "Sid": "RoadieBotImage",
+      "Sid": "SidecarImages",
       "Effect": "Allow",
       "Action": [
         "ecr:CreateRepository",
@@ -216,7 +231,10 @@
         "ecr:BatchGetImage",
         "ecr:GetDownloadUrlForLayer"
       ],
-      "Resource": "arn:aws:ecr:sa-east-1:885763623365:repository/teamspeak6-server-roadie"
+      "Resource": [
+        "arn:aws:ecr:sa-east-1:885763623365:repository/teamspeak6-server-roadie",
+        "arn:aws:ecr:sa-east-1:885763623365:repository/teamspeak6-server-settings-applier"
+      ]
     }
   ]
 }

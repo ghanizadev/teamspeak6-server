@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=./server-settings.schema.json
+# Declarative virtual-server settings, applied through WebQuery on every deployment.
+# Values mirror the live server as of 2026-12-11; only the welcome message differs.
+# Keep credentials out of this file.
+version: 1
+
+server:
+  name: "Ghaniza LAN BR"
+  welcome-message: "Welcome to Ghaniza LAN BR! This message is managed from server-settings.yaml."
+  max-clients: 32
+  codec-encryption-mode: "per-channel"
+  default-groups:
+    server: "Guest"
+    channel: "Guest"
+    channel-admin: "Channel Admin"
+  max-upload-bandwidth-bytes-per-second: -1
+  max-download-bandwidth-bytes-per-second: -1
+  upload-quota-bytes: -1
+  download-quota-bytes: -1
+  reserved-slots: 0
+  weblist-enabled: false
+  anti-flood:
+    command-block-points: 150
+    ip-block-points: 250
+    plugin-block-points: 0
+    points-tick-reduction: 5
+  logging:
+    client: false
+    channel: false
+    permissions: true
+    server: false
+    file-transfer: false
+    query: false
+
+# Built-in groups, listed so default-groups can refer to them. No permissions are changed.
+groups:
+  server:
+    - name: "Guest"
+      permissions: []
+  channel:
+    - name: "Guest"
+      permissions: []
+    - name: "Channel Admin"
+      permissions: []
+
+channels: []
