@@ -175,7 +175,9 @@
     "ytdlpPath": "/opt/yt-dlp/yt-dlp",
     "ytdlpExtraArgs": [
       "--js-runtimes",
-      "node"
+      "node",
+      "--cookies",
+      "/data/cookies.txt"
     ],
     "maxQueuePerUser": 0,
     "blockedWords": [],
