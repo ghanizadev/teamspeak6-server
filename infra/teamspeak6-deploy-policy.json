@@ -17,7 +17,10 @@
         "cloudformation:DeleteChangeSet",
         "cloudformation:ListChangeSets"
       ],
-      "Resource": "arn:aws:cloudformation:sa-east-1:885763623365:stack/teamspeak6-server/*"
+      "Resource": [
+        "arn:aws:cloudformation:sa-east-1:885763623365:stack/teamspeak6-server/*",
+        "arn:aws:cloudformation:sa-east-1:885763623365:stack/teamspeak6-server-lightsail/*"
+      ]
     },
     {
       "Sid": "CloudFormationTemplate",
@@ -109,7 +112,8 @@
         "ecs:DescribeTasks",
         "ecs:TagResource",
         "ecs:UntagResource",
-        "ecs:ListTagsForResource"
+        "ecs:ListTagsForResource",
+        "ecs:ExecuteCommand"
       ],
       "Resource": "*"
     },
@@ -137,7 +141,9 @@
       "Action": "iam:PassRole",
       "Resource": "arn:aws:iam::885763623365:role/teamspeak6-server-*",
       "Condition": {
-        "StringEquals": { "iam:PassedToService": "ecs-tasks.amazonaws.com" }
+        "StringEquals": {
+          "iam:PassedToService": "ecs-tasks.amazonaws.com"
+        }
       }
     },
     {
@@ -235,6 +241,69 @@
         "arn:aws:ecr:sa-east-1:885763623365:repository/teamspeak6-server-roadie",
         "arn:aws:ecr:sa-east-1:885763623365:repository/teamspeak6-server-settings-applier"
       ]
+    },
+    {
+      "Sid": "LightsailHost",
+      "Effect": "Allow",
+      "Action": [
+        "lightsail:CreateInstances",
+        "lightsail:DeleteInstance",
+        "lightsail:GetInstance",
+        "lightsail:GetInstances",
+        "lightsail:GetInstanceState",
+        "lightsail:StartInstance",
+        "lightsail:StopInstance",
+        "lightsail:RebootInstance",
+        "lightsail:PutInstancePublicPorts",
+        "lightsail:OpenInstancePublicPorts",
+        "lightsail:CloseInstancePublicPorts",
+        "lightsail:GetInstancePortStates",
+        "lightsail:CreateDisk",
+        "lightsail:DeleteDisk",
+        "lightsail:GetDisk",
+        "lightsail:GetDisks",
+        "lightsail:AttachDisk",
+        "lightsail:DetachDisk",
+        "lightsail:AllocateStaticIp",
+        "lightsail:ReleaseStaticIp",
+        "lightsail:GetStaticIp",
+        "lightsail:GetStaticIps",
+        "lightsail:AttachStaticIp",
+        "lightsail:DetachStaticIp",
+        "lightsail:EnableAddOn",
+        "lightsail:DisableAddOn",
+        "lightsail:GetOperation",
+        "lightsail:GetOperations",
+        "lightsail:GetRegions",
+        "lightsail:GetBundles",
+        "lightsail:GetBlueprints",
+        "lightsail:TagResource",
+        "lightsail:UntagResource",
+        "lightsail:UpdateInstanceMetadataOptions"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DnsRecord",
+      "Effect": "Allow",
+      "Action": [
+        "route53:ChangeResourceRecordSets",
+        "route53:ListResourceRecordSets",
+        "route53:GetHostedZone"
+      ],
+      "Resource": "arn:aws:route53:::hostedzone/*"
+    },
+    {
+      "Sid": "DnsChangeStatus",
+      "Effect": "Allow",
+      "Action": "route53:GetChange",
+      "Resource": "arn:aws:route53:::change/*"
+    },
+    {
+      "Sid": "ReadDeploySecrets",
+      "Effect": "Allow",
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": "arn:aws:secretsmanager:sa-east-1:885763623365:secret:teamspeak6-server-lightsail-*"
     }
   ]
 }

@@ -1,14 +1,14 @@
 [
   {
-    "ParameterKey": "DockerImage",
-    "ParameterValue": "teamspeaksystems/teamspeak6-server:latest"
+    "ParameterKey": "AvailabilityZone",
+    "ParameterValue": "sa-east-1a"
   },
   {
-    "ParameterKey": "TaskCpu",
-    "ParameterValue": "512"
+    "ParameterKey": "BundleId",
+    "ParameterValue": "small_3_0"
   },
   {
-    "ParameterKey": "TaskMemory",
-    "ParameterValue": "1024"
+    "ParameterKey": "DataDiskSizeGb",
+    "ParameterValue": "20"
   }
 ]

@@ -1,0 +1,92 @@
+# TeamSpeak 6 stack on the Lightsail host. The deploy workflow copies this folder to
+# /srv/ts6/deploy and writes .env (image tags, secrets) next to it. All data lives on the
+# Lightsail data disk under /srv/ts6.
+name: ts6
+
+services:
+  mariadb:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: teamspeak
+      MARIADB_USER: teamspeak
+      MARIADB_PASSWORD: ${TS6_DB_PASSWORD:?TS6_DB_PASSWORD is required}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+      MARIADB_AUTO_UPGRADE: "1"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --innodb-buffer-pool-size=128M
+    volumes:
+      - /srv/ts6/mariadb:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      start_period: 20s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  teamspeak:
+    # Pin a version tag here to control upgrades; every deploy pulls this tag again.
+    image: teamspeaksystems/teamspeak6-server:latest
+    restart: unless-stopped
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    ports:
+      - "9987:9987/udp"
+      - "30033:30033/tcp"
+      # WebQuery: host loopback only, for SSH tunnels. Never published publicly.
+      - "127.0.0.1:10080:10080/tcp"
+    environment:
+      TSSERVER_LICENSE_ACCEPTED: accept
+      TSSERVER_CONFIG_FILE: /etc/ts6/tsserver.yaml
+      TSSERVER_DATABASE_PLUGIN: mariadb
+      TSSERVER_DATABASE_SQL_CREATE_PATH: /opt/tsserver/sql/create_mariadb/
+      TSSERVER_DATABASE_HOST: mariadb
+      TSSERVER_DATABASE_PORT: "3306"
+      TSSERVER_DATABASE_NAME: teamspeak
+      TSSERVER_DATABASE_USERNAME: teamspeak
+      TSSERVER_DATABASE_PASSWORD: ${TS6_DB_PASSWORD}
+      TSSERVER_QUERY_HTTP_ENABLED: "1"
+      TSSERVER_QUERY_HTTP_IP: 0.0.0.0
+      TSSERVER_QUERY_HTTP_ALLOW_GUEST: "0"
+      TSSERVER_QUERY_ADMIN_API_KEY: ${TS6_QUERY_API_KEY:?TS6_QUERY_API_KEY is required}
+    volumes:
+      - /srv/ts6/tsserver:/var/tsserver
+      - ./tsserver.yaml:/etc/ts6/tsserver.yaml:ro
+    logging: *logging
+
+  # Music bot. A crash restarts only the bot; it joins the server as a normal voice client.
+  roadie:
+    image: ${ROADIE_IMAGE:?ROADIE_IMAGE is required}
+    restart: unless-stopped
+    depends_on:
+      - teamspeak
+    environment:
+      TSBOT_DATA: /data
+      TSBOT_SERVER_ADDRESS: teamspeak:9987
+      YTDLP_COOKIES_FILE: /run/secrets/youtube-cookies.txt
+    volumes:
+      - /srv/ts6/roadie:/data
+      - ./secrets/youtube-cookies.txt:/run/secrets/youtube-cookies.txt:ro
+    logging: *logging
+
+  # Runs on demand (docker compose run --rm applier), never with `up`. It shares the
+  # TeamSpeak container's network, so WebQuery is reached on loopback like before.
+  applier:
+    image: ${APPLIER_IMAGE:?APPLIER_IMAGE is required}
+    profiles: ["tools"]
+    network_mode: service:teamspeak
+    environment:
+      TS6_SETTINGS_FILE: /settings/server-settings.json
+      TS6_WEBQUERY_URL: http://127.0.0.1:10080
+      TSSERVER_QUERY_ADMIN_API_KEY: ${TS6_QUERY_API_KEY}
+    volumes:
+      - ./server-settings.json:/settings/server-settings.json:ro
+    logging: *logging

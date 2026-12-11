@@ -3,3 +3,7 @@
 .env
 .DS_Store
 node_modules/
+deploy/.env*
+deploy/secrets/
+deploy/server-settings.json
+deploy/tsserver.yaml
