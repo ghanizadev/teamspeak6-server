@@ -24,9 +24,10 @@ const noGroups = { serverGroups: new Map(), channelGroups: new Map() };
  * A stateful fake WebQuery. `state` holds server info and groups; `overrides` maps command
  * names to a fixed body, or to undefined to make the command fail. Records every call.
  */
-function fakeWebQuery({ info = {}, serverGroups = [], channelGroups = [], overrides = {} } = {}) {
+function fakeWebQuery({ info = {}, serverGroups = [], channelGroups = [], channels = [], overrides = {} } = {}) {
     const state = {
         info: { ...info },
+        channels: channels.map((c) => ({ pid: 0, channel_order: 0, channel_flag_permanent: 1, channel_flag_semi_permanent: 0, ...c })),
         groups: {
             server: serverGroups.map((g) => ({ type: "1", perms: [], ...g })),
             channel: channelGroups.map((g) => ({ type: "1", perms: [], ...g })),
@@ -43,7 +44,28 @@ function fakeWebQuery({ info = {}, serverGroups = [], channelGroups = [], overri
         perms.push({ permsid, permvalue: String(permvalue), permnegated: String(permnegated), permskip: String(permskip) });
         group(kind, id).perms = perms;
     };
+    const channel = (cid) => state.channels.find((c) => c.cid === Number(cid));
+    const setDefault = (body, cid) => {
+        if (String(body.channel_flag_default) === "1") state.channels.forEach((c) => (c.channel_flag_default = c.cid === cid ? 1 : 0));
+    };
+    const deleteChannel = (cid) => {
+        state.channels.filter((c) => c.pid === cid).forEach((c) => deleteChannel(c.cid));
+        state.channels = state.channels.filter((c) => c.cid !== cid);
+    };
     const handlers = {
+        channellist: () => state.channels.map((c) => ({
+            cid: String(c.cid), pid: String(c.pid), channel_order: String(c.channel_order), channel_name: c.channel_name,
+            channel_flag_permanent: String(c.channel_flag_permanent), channel_flag_semi_permanent: String(c.channel_flag_semi_permanent),
+        })),
+        channelinfo: ({ cid }) => [Object.fromEntries(Object.entries(channel(cid)).map(([k, v]) => [k, String(v)]))],
+        channelcreate: ({ cpid, ...body }) => {
+            const cid = 1000 + state.channels.length;
+            state.channels.push({ ...body, cid, pid: Number(cpid) });
+            setDefault(body, cid);
+            return [{ cid: String(cid) }];
+        },
+        channeledit: ({ cid, ...body }) => Object.assign(channel(cid), body) && setDefault(body, Number(cid)) && [],
+        channeldelete: ({ cid }) => deleteChannel(Number(cid)) ?? [],
         serverinfo: () => [state.info],
         serveredit: (body) => Object.assign(state.info, body) && [],
         servergrouplist: () => state.groups.server.map((g) => ({ sgid: String(g.id), name: g.name, type: g.type })),
@@ -215,6 +237,68 @@ test("dry run and unchanged settings send no writes", async () => {
     assert.deepEqual(fake.calls.filter((c) => /add|edit/.test(c.command)), []);
     assert.match(log.join("\n"), /Would create server group "New"/);
     assert.match(log.join("\n"), /Would change 1 server property/);
+});
+
+const lobbySettings = () => ({
+    version: 1,
+    server: { name: "Same" },
+    groups: { server: [], channel: [] },
+    channels: [
+        { name: "Lobby", type: "permanent", default: true, "needed-talk-power": 1000 },
+        { name: "Conversa 1", type: "permanent", children: [{ name: "Sub", type: "semi-permanent" }] },
+        { name: "Jogo 1", type: "permanent", "max-clients": 5 },
+    ],
+});
+
+test("channels are created in order, unlisted permanent channels are deleted, and temporary ones kept", async () => {
+    const fake = fakeWebQuery({
+        info: { virtualserver_name: "Same" },
+        channels: [
+            { cid: 1, channel_name: "Default Channel", channel_flag_default: 1 },
+            { cid: 2, channel_name: "Jogo 1", channel_order: 1, channel_flag_maxclients_unlimited: 1 },
+            { cid: 3, channel_name: "Old child", pid: 2 },
+            { cid: 4, channel_name: "Someone's room", channel_flag_permanent: 0 },
+        ],
+    });
+    const log = [];
+    await applySettings(lobbySettings(), fake.client, { log: (m) => log.push(m) });
+
+    const byName = (name) => fake.state.channels.find((c) => c.channel_name === name);
+    assert.deepEqual(fake.state.channels.map((c) => c.channel_name).sort(), ["Conversa 1", "Jogo 1", "Lobby", "Someone's room", "Sub"]);
+    assert.equal(byName("Lobby").channel_flag_default, 1);
+    assert.equal(byName("Lobby").channel_needed_talk_power, 1000);
+    assert.equal(byName("Lobby").channel_order, 0);
+    assert.equal(byName("Conversa 1").channel_order, byName("Lobby").cid);
+    assert.equal(byName("Sub").pid, byName("Conversa 1").cid);
+    assert.equal(byName("Jogo 1").cid, 2, "an existing channel is edited, not recreated");
+    assert.equal(byName("Jogo 1").channel_order, byName("Conversa 1").cid);
+    assert.equal(byName("Jogo 1").channel_maxclients, 5);
+    assert.deepEqual(fake.commands("channeldelete").map((c) => c.body), [{ cid: 1, force: 1 }, { cid: 3, force: 1 }]);
+    assert.match(log.join("\n"), /Deleting channel "Default Channel"/);
+
+    const callsAfterFirstRun = fake.calls.length;
+    await applySettings(lobbySettings(), fake.client, { log: () => {} });
+    const writes = fake.calls.slice(callsAfterFirstRun).filter((c) => /create|edit|delete/.test(c.command));
+    assert.deepEqual(writes, [], "a second run changes nothing");
+});
+
+test("an empty channels list never deletes, and a dry run only reports", async () => {
+    const fake = fakeWebQuery({ info: { virtualserver_name: "Same" }, channels: [{ cid: 1, channel_name: "Default Channel", channel_flag_default: 1 }] });
+    await applySettings({ ...lobbySettings(), channels: [] }, fake.client, { log: () => {} });
+    const log = [];
+    await applySettings(lobbySettings(), fake.client, { dryRun: true, log: (m) => log.push(m) });
+    assert.deepEqual(fake.calls.filter((c) => /create|edit|delete/.test(c.command)), []);
+    assert.match(log.join("\n"), /Would create channel "Sub"/);
+    assert.match(log.join("\n"), /Would delete channel "Default Channel"/);
+});
+
+test("validation requires exactly one permanent default channel", () => {
+    const settings = lobbySettings();
+    settings.channels[0].default = false;
+    assert.ok(validateSettings(settings).some((p) => p.includes("exactly one channel as default")));
+    settings.channels[0].default = true;
+    settings.channels[0].type = "semi-permanent";
+    assert.ok(validateSettings(settings).some((p) => p.includes("must be permanent")));
 });
 
 test("apply waits for WebQuery, then fails if it never answers", async () => {
