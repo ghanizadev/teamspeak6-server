@@ -202,7 +202,7 @@
       "Resource": "*"
     },
     {
-      "Sid": "RoadieBotImage",
+      "Sid": "SidecarImages",
       "Effect": "Allow",
       "Action": [
         "ecr:CreateRepository",
@@ -216,7 +216,10 @@
         "ecr:BatchGetImage",
         "ecr:GetDownloadUrlForLayer"
       ],
-      "Resource": "arn:aws:ecr:sa-east-1:885763623365:repository/teamspeak6-server-roadie"
+      "Resource": [
+        "arn:aws:ecr:sa-east-1:885763623365:repository/teamspeak6-server-roadie",
+        "arn:aws:ecr:sa-east-1:885763623365:repository/teamspeak6-server-settings-applier"
+      ]
     }
   ]
 }

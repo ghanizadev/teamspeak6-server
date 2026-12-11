@@ -9,6 +9,9 @@ on:
       - "config/parameters.json"
       - "config/teamspeak/tsserver.yaml"
       - "bot/**"
+      - "applier/**"
+      - "config/teamspeak/server-settings.yaml"
+      - "config/teamspeak/server-settings.schema.json"
       - ".github/workflows/deploy.yml"
 
 permissions:
@@ -22,7 +25,29 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
- 
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: applier/package-lock.json
+
+      - name: Install applier dependencies
+        run: npm ci --prefix applier
+
+      - name: Run tests
+        run: |
+          npm test --prefix applier
+          node --test tests/*.test.mjs
+
+      # Fails the build if the file is invalid or too large for a CloudFormation parameter.
+      - name: Validate and encode server settings
+        id: settings
+        run: |
+          ENCODED="$(node applier/src/encode.mjs config/teamspeak/server-settings.yaml)"
+          echo "encoded=${ENCODED}" >> "$GITHUB_OUTPUT"
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -59,9 +84,29 @@ jobs:
           fi
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
+      # Same tagging scheme as the bot: rebuilt only when applier/ or the schema changes.
+      - name: Build and push the settings applier image
+        id: applier
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          REPOSITORY: teamspeak6-server-settings-applier
+        run: |
+          TAG="$(printf '%s %s' "$(git rev-parse HEAD:applier)" "$(git rev-parse HEAD:config/teamspeak/server-settings.schema.json)" | sha1sum | cut -c1-40)"
+          IMAGE="${REGISTRY}/${REPOSITORY}:${TAG}"
+          aws ecr describe-repositories --repository-names "$REPOSITORY" >/dev/null 2>&1 \
+            || aws ecr create-repository --repository-name "$REPOSITORY" --image-scanning-configuration scanOnPush=true >/dev/null
+          if aws ecr describe-images --repository-name "$REPOSITORY" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+            echo "Image $TAG already exists, skipping build"
+          else
+            docker build -t "$IMAGE" -f applier/Dockerfile .
+            docker push "$IMAGE"
+          fi
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
       - name: Deploy CloudFormation stack
         run: |
-          TS6_CONFIG_BASE64="$(base64 -w 0 config/teamspeak/tsserver.yaml)"          mapfile -t CFN_PARAMETER_OVERRIDES < <(jq -r '.[] | "\(.ParameterKey)=\(.ParameterValue)"' config/parameters.json)
+          TS6_CONFIG_BASE64="$(base64 -w 0 config/teamspeak/tsserver.yaml)"
+          mapfile -t CFN_PARAMETER_OVERRIDES < <(jq -r '.[] | "\(.ParameterKey)=\(.ParameterValue)"' config/parameters.json)
           aws cloudformation deploy \
             --template-file infra/teamspeak6-ecs.yaml \
             --stack-name teamspeak6-server \
@@ -72,4 +117,28 @@ jobs:
               "PublicSubnetIds=${{ vars.AWS_PUBLIC_SUBNET_IDS }}" \
               "TeamSpeakConfigBase64=${TS6_CONFIG_BASE64}" \
               "RoadieImage=${{ steps.roadie.outputs.image }}" \
+              "ApplierImage=${{ steps.applier.outputs.image }}" \
+              "ServerSettingsGzipBase64=${{ steps.settings.outputs.encoded }}" \
               "${CFN_PARAMETER_OVERRIDES[@]}"
+
+      # The applier runs inside the new task after deployment; fail the job if it did not exit 0.
+      - name: Check the settings applier result
+        run: |
+          CLUSTER=teamspeak6-server-cluster
+          for attempt in $(seq 1 40); do
+            TASK="$(aws ecs list-tasks --cluster "$CLUSTER" --service-name teamspeak6-service --desired-status RUNNING --query 'taskArns[0]' --output text)"
+            if [ -n "$TASK" ] && [ "$TASK" != "None" ]; then
+              EXIT_CODE="$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK" \
+                --query "tasks[0].containers[?name=='settings-applier'].exitCode | [0]" --output text)"
+              if [ "$EXIT_CODE" = "0" ]; then
+                echo "Settings applied"
+                exit 0
+              elif [ -n "$EXIT_CODE" ] && [ "$EXIT_CODE" != "None" ]; then
+                echo "::error::The settings applier exited with code $EXIT_CODE. See the settings-applier log stream in /ecs/teamspeak6-server-ts6."
+                exit 1
+              fi
+            fi
+            sleep 15
+          done
+          echo "::error::The settings applier did not finish within 10 minutes"
+          exit 1

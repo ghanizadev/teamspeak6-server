@@ -31,17 +31,16 @@ Parameters:
     Type: String
     Description: Base64-encoded contents of config/teamspeak/tsserver.yaml
 
-  TeamSpeakServerName:
+  ApplierImage:
     Type: String
-    Description: Virtual server name from config/teamspeak/server-name.txt
+    Default: ""
+    Description: ECR image URI of the settings applier sidecar. Leave empty to run without it.
 
-  TeamSpeakWelcomeMessageBase64:
+  ServerSettingsGzipBase64:
     Type: String
-    Description: Base64-encoded contents of config/teamspeak/welcome-message.txt
-
-  TeamSpeakSettingsScriptGzipBase64:
-    Type: String
-    Description: Base64-encoded gzip-compressed settings applier script
+    Default: ""
+    MaxLength: 4096
+    Description: config/teamspeak/server-settings.yaml as minified JSON, gzip-compressed and base64-encoded (applier/src/encode.mjs)
 
   RoadieImage:
     Type: String
@@ -50,6 +49,7 @@ Parameters:
 
 Conditions:
   HasRoadie: !Not [!Equals [!Ref RoadieImage, ""]]
+  HasApplier: !Not [!Equals [!Ref ApplierImage, ""]]
 
 Resources:
   TeamSpeakNlbSecurityGroup:
@@ -232,7 +232,7 @@ Resources:
                   - logs:CreateLogStream
                   - logs:PutLogEvents
                 Resource: !GetAtt TeamSpeakLogGroup.Arn
-        - PolicyName: PullRoadieImage
+        - PolicyName: PullSidecarImages
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
@@ -245,7 +245,9 @@ Resources:
                   - ecr:BatchCheckLayerAvailability
                   - ecr:BatchGetImage
                   - ecr:GetDownloadUrlForLayer
-                Resource: !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${AWS::StackName}-roadie"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${AWS::StackName}-roadie"
+                  - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${AWS::StackName}-settings-applier"
 
   TeamSpeakExecTaskRole:
     Type: AWS::IAM::Role
@@ -375,6 +377,33 @@ Resources:
                 awslogs-group: !Ref TeamSpeakLogGroup
                 awslogs-region: !Ref AWS::Region
                 awslogs-stream-prefix: roadie
+          - !Ref AWS::NoValue
+        - !If
+          - HasApplier
+          # Settings applier sidecar. Runs once after the server starts, applies
+          # config/teamspeak/server-settings.yaml through WebQuery on 127.0.0.1, then exits.
+          # Not essential and never restarted: a failure is logged and the server keeps running.
+          - Name: settings-applier
+            Image: !Ref ApplierImage
+            Essential: false
+            MemoryReservation: 64
+            DependsOn:
+              - ContainerName: teamspeak6
+                Condition: START
+            Environment:
+              - Name: TS6_SETTINGS_GZIP_BASE64
+                Value: !Ref ServerSettingsGzipBase64
+              - Name: TS6_WEBQUERY_URL
+                Value: http://127.0.0.1:10080
+            Secrets:
+              - Name: TSSERVER_QUERY_ADMIN_API_KEY
+                ValueFrom: !Ref TeamSpeakQueryApiKey
+            LogConfiguration:
+              LogDriver: awslogs
+              Options:
+                awslogs-group: !Ref TeamSpeakLogGroup
+                awslogs-region: !Ref AWS::Region
+                awslogs-stream-prefix: settings-applier
           - !Ref AWS::NoValue
 
   TeamSpeakNLB:

@@ -4,14 +4,27 @@
 
 `config/teamspeak/tsserver.yaml` controls TeamSpeak process settings such as ports. The task writes it to `/var/tsserver/tsserver.yaml` before starting the server.
 
-Virtual server settings are configured separately, but are not currently applied automatically because the `apply-server-settings` container is commented out:
+`config/teamspeak/server-settings.yaml` holds the declarative virtual-server settings, validated by `server-settings.schema.json` next to it. On every deployment the workflow validates the file, converts it to minified JSON, gzips and base64-encodes it, and passes it as the `ServerSettingsGzipBase64` CloudFormation parameter (at most 4096 characters; the build fails if the file outgrows it). The `settings-applier` sidecar in the task decodes it after the server starts, applies it through WebQuery on `127.0.0.1:10080`, logs what it changed to the `settings-applier` log stream, and exits. WebQuery is never exposed outside the task.
 
-- `config/teamspeak/server-name.txt` contains the name shown in TeamSpeak.
-- `config/teamspeak/welcome-message.txt` contains the message clients see when they connect. Use plain text or TeamSpeak formatting tags such as `[b]bold[/b]`; Markdown syntax is not rendered by TeamSpeak.
+The applier only creates and updates values; it never deletes anything the file does not list. Values in the file replace changes made in the TeamSpeak client on the next deployment. Currently only the `server` block is applied, except `password-secret-ref` and `icon-file`. `groups`, `channels`, `clients` and `moderation` are validated but not applied yet. Default groups are set only once a group with that name exists on the server.
 
-If re-enabled, the internal task container applies these values through TeamSpeak WebQuery after the server starts, replacing changes made in the TeamSpeak client on the next deployment. The deployment passes `scripts/apply-server-settings.mjs` to the container as a gzip-compressed, base64-encoded CloudFormation parameter (at most 4096 characters); the stock Node image does not contain repository files. WebQuery listens only on the task's loopback interface and is not exposed through the security group. Its generated API key is kept in AWS Secrets Manager.
+Changing the settings file changes the task definition, so ECS replaces the task and the server is briefly offline. To check the file and its encoded size locally:
 
-Keep credentials and other secrets out of the configuration files. Base64 is only used to pass the welcome message safely through CloudFormation; it is not encryption.
+```sh
+npm ci --prefix applier
+npm test --prefix applier
+node applier/src/encode.mjs config/teamspeak/server-settings.yaml > /dev/null
+```
+
+To preview changes against the live server through the WebQuery tunnel, without applying them:
+
+```sh
+TS6_SETTINGS_GZIP_BASE64="$(node applier/src/encode.mjs config/teamspeak/server-settings.yaml)" \
+TSSERVER_QUERY_ADMIN_API_KEY="<key from Secrets Manager>" \
+node applier/src/apply.mjs --dry-run
+```
+
+Keep credentials and other secrets out of the configuration files. The encoded settings are visible in the CloudFormation console; gzip and base64 are not encryption.
 
 ## Static connection addresses
 
@@ -119,33 +132,19 @@ This triggers an ECS deployment and temporarily leaves the service without a loa
 
 ## Manual PowerShell deployment
 
-The manual deployment must pass the repository files as CloudFormation parameters and include `CAPABILITY_IAM` for the task execution role:
+The manual deployment must pass the repository files as CloudFormation parameters and include `CAPABILITY_IAM` for the task execution role. `RoadieImage` and `ApplierImage` keep their previous values unless you pass them:
 
 ```powershell
 $configBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("config/teamspeak/tsserver.yaml"))
-$serverName = [IO.File]::ReadAllText("config/teamspeak/server-name.txt").TrimEnd([char[]]@("`r", "`n"))
-$welcomeMessageBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("config/teamspeak/welcome-message.txt"))
-$scriptBytes = [IO.File]::ReadAllBytes("scripts/apply-server-settings.mjs")
-$compressedScript = [IO.MemoryStream]::new()
-$gzip = [IO.Compression.GZipStream]::new($compressedScript, [IO.Compression.CompressionMode]::Compress, $true)
-try {
-  $gzip.Write($scriptBytes, 0, $scriptBytes.Length)
-} finally {
-  $gzip.Dispose()
-}
-$settingsScriptGzipBase64 = [Convert]::ToBase64String($compressedScript.ToArray())
-$compressedScript.Dispose()
-if ($settingsScriptGzipBase64.Length -eq 0 -or $settingsScriptGzipBase64.Length -gt 4096) {
-  throw "Compressed settings applier script must encode to between 1 and 4096 characters"
-}
+npm ci --prefix applier
+$serverSettingsGzipBase64 = node applier/src/encode.mjs config/teamspeak/server-settings.yaml
+if ($LASTEXITCODE -ne 0) { throw "server-settings.yaml is invalid or too large" }
 $baseParameters = Get-Content -Raw "config/parameters.json" | ConvertFrom-Json
 $parameterOverrides = @(
   "VpcId=$env:AWS_VPC_ID"
   "PublicSubnetIds=$env:AWS_PUBLIC_SUBNET_IDS"
   "TeamSpeakConfigBase64=$configBase64"
-  "TeamSpeakServerName=$serverName"
-  "TeamSpeakWelcomeMessageBase64=$welcomeMessageBase64"
-  "TeamSpeakSettingsScriptGzipBase64=$settingsScriptGzipBase64"
+  "ServerSettingsGzipBase64=$serverSettingsGzipBase64"
 )
 $parameterOverrides += @($baseParameters | ForEach-Object { "$($_.ParameterKey)=$($_.ParameterValue)" })
 

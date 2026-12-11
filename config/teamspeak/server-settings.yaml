@@ -1,0 +1,129 @@
+# yaml-language-server: $schema=./server-settings.schema.json
+# Draft declarative settings mapped to TeamSpeak 6 ServerQuery/WebQuery operations.
+# This file is not loaded by tsserver directly. Keep credentials out of source control.
+version: 1
+
+server:
+  name: "Example Community Server"
+  welcome-message: "Welcome to the server! Please read the community guidelines."
+  max-clients: 64
+  password-secret-ref: "secret://teamspeak/server-password"
+  icon-file: "assets/server-icon.png"
+  codec-encryption-mode: "per-channel"
+  default-groups:
+    server: "Guests"
+    channel: "Voice"
+    channel-admin: "Channel Operators"
+  host-message:
+    mode: "modal"
+    text: "Welcome! Please be respectful and follow the rules."
+  host-banner:
+    click-through-url: "https://example.invalid/community"
+    image-url: "https://example.invalid/server-banner.png"
+    refresh-interval-seconds: 300
+    mode: "keep-aspect"
+  host-button:
+    url: "https://example.invalid"
+    image-url: "https://example.invalid/server-button.png"
+    tooltip: "Visit our community website"
+  max-upload-bandwidth-bytes-per-second: -1
+  max-download-bandwidth-bytes-per-second: -1
+  upload-quota-bytes: -1
+  download-quota-bytes: -1
+  reserved-slots: 2
+  weblist-enabled: false
+  anti-flood:
+    command-block-points: 150
+    ip-block-points: 250
+    plugin-block-points: 150
+    points-tick-reduction: 5
+  logging:
+    client: true
+    channel: true
+    permissions: true
+    server: true
+    file-transfer: true
+    query: false
+
+groups:
+  server:
+    - name: "Administrators"
+      sort-order: 100
+      permissions:
+        - name: "b_virtualserver_modify_name"
+          value: true
+        - name: "i_client_kick_from_server_power"
+          value: 75
+    - name: "Guests"
+      sort-order: 10
+      permissions:
+        - name: "i_client_max_channel_subscriptions"
+          value: 10
+  channel:
+    - name: "Voice"
+      sort-order: 10
+      permissions:
+        - name: "i_client_max_channel_subscriptions"
+          value: 10
+    - name: "Channel Operators"
+      sort-order: 50
+      permissions:
+        - name: "b_channel_modify_name"
+          value: true
+
+channels:
+  - name: "Lobby"
+    description: "Start here and find your way around."
+    topic: "Welcome to the community."
+    type: "permanent"
+    icon-file: "assets/channel-lobby.png"
+    sort-order: 0
+    default: true
+    codec: "opus-voice"
+    codec-quality: 6
+    max-clients: 0
+    max-family-clients: 0
+    needed-talk-power: 0
+    permissions: []
+    children:
+      - name: "General"
+        description: "General conversation."
+        type: "permanent"
+        sort-order: 10
+        codec: "opus-voice"
+        codec-quality: 6
+        max-clients: 0
+        max-family-clients: 0
+        needed-talk-power: 0
+        permissions: []
+        children: []
+      - name: "Staff Room"
+        description: "Private staff discussion."
+        type: "permanent"
+        sort-order: 20
+        codec: "opus-voice"
+        codec-quality: 6
+        max-clients: 12
+        max-family-clients: 0
+        needed-talk-power: 50
+        password-secret-ref: "secret://teamspeak/staff-room-password"
+        permissions:
+          - group: "Guests"
+            name: "b_channel_join_permanent"
+            value: false
+        children: []
+
+clients:
+  - identity: "example-client-unique-id"
+    nickname: "Example Moderator"
+    server-groups:
+      - "Administrators"
+    channel-groups:
+      - channel: "Staff Room"
+        group: "Channel Operators"
+
+moderation:
+  bans:
+    - identity: "example-banned-client-id"
+      reason: "Example entry; replace or remove before use."
+      duration-seconds: 0

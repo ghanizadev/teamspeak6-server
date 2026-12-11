@@ -1,0 +1,242 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/schemas/teamspeak-server-settings.schema.json",
+  "title": "TeamSpeak 6 Virtual Server Settings",
+  "description": "Declarative settings whose server values map to TeamSpeak 6 ServerQuery/WebQuery properties and commands. This is not the native tsserver.yaml format.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "server", "groups", "channels"],
+  "properties": {
+    "version": { "const": 1, "description": "Version of this repository's declarative format." },
+    "server": { "$ref": "#/$defs/server" },
+    "groups": { "$ref": "#/$defs/groups" },
+    "channels": {
+      "type": "array",
+      "description": "Top-level channels. Nested entries map to channel-create operations with a parent channel ID.",
+      "items": { "$ref": "#/$defs/channel" }
+    },
+    "clients": {
+      "type": "array",
+      "description": "Client identities resolved to TeamSpeak client database IDs before group assignment or edits.",
+      "items": { "$ref": "#/$defs/client" }
+    },
+    "moderation": { "$ref": "#/$defs/moderation" }
+  },
+  "$defs": {
+    "server": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Maps to virtualserver_name." },
+        "welcome-message": { "type": "string", "description": "Maps to virtualserver_welcomemessage." },
+        "max-clients": { "type": "integer", "minimum": 1, "description": "Maps to virtualserver_maxclients." },
+        "password-secret-ref": { "type": "string", "description": "External secret reference resolved to virtualserver_password; never store the password itself here." },
+        "icon-file": { "$ref": "#/$defs/assetFile", "description": "Source file to upload, then assign through the server icon property." },
+        "codec-encryption-mode": {
+          "enum": ["per-channel", "disabled", "enabled"],
+          "description": "Maps to virtualserver_codec_encryption_mode (TeamSpeak values 0, 1, and 2 respectively)."
+        },
+        "default-groups": { "$ref": "#/$defs/defaultGroups" },
+        "host-message": { "$ref": "#/$defs/hostMessage" },
+        "host-banner": { "$ref": "#/$defs/hostBanner" },
+        "host-button": { "$ref": "#/$defs/hostButton" },
+        "max-upload-bandwidth-bytes-per-second": { "type": "integer", "minimum": -1, "description": "Maps to virtualserver_max_upload_total_bandwidth; -1 means unlimited." },
+        "max-download-bandwidth-bytes-per-second": { "type": "integer", "minimum": -1, "description": "Maps to virtualserver_max_download_total_bandwidth; -1 means unlimited." },
+        "upload-quota-bytes": { "type": "integer", "minimum": -1, "description": "Maps to virtualserver_upload_quota; -1 means unlimited." },
+        "download-quota-bytes": { "type": "integer", "minimum": -1, "description": "Maps to virtualserver_download_quota; -1 means unlimited." },
+        "reserved-slots": { "type": "integer", "minimum": 0, "description": "Maps to virtualserver_reserved_slots." },
+        "weblist-enabled": { "type": "boolean", "description": "Maps to virtualserver_weblist_enabled." },
+        "anti-flood": { "$ref": "#/$defs/antiFlood" },
+        "logging": { "$ref": "#/$defs/logging" }
+      }
+    },
+    "assetFile": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path to an image that the applier uploads through TeamSpeak file transfer before assigning its generated icon ID."
+    },
+    "defaultGroups": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "server": { "type": "string", "description": "Name resolved to virtualserver_default_server_group." },
+        "channel": { "type": "string", "description": "Name resolved to virtualserver_default_channel_group." },
+        "channel-admin": { "type": "string", "description": "Name resolved to virtualserver_default_channel_admin_group." }
+      }
+    },
+    "hostMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "text"],
+      "properties": {
+        "mode": { "enum": ["none", "log", "modal", "modal-quit"], "description": "Maps to virtualserver_hostmessage_mode values 0 through 3." },
+        "text": { "type": "string", "description": "Maps to virtualserver_hostmessage." }
+      }
+    },
+    "hostBanner": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "click-through-url": { "type": "string", "format": "uri", "description": "Maps to virtualserver_hostbanner_url; the URL opened when the banner is clicked." },
+        "image-url": { "type": "string", "format": "uri", "description": "Maps to virtualserver_hostbanner_gfx_url; clients fetch this image URL." },
+        "refresh-interval-seconds": { "type": "integer", "minimum": 0, "description": "Maps to virtualserver_hostbanner_gfx_interval." },
+        "mode": { "enum": ["no-adjust", "stretch", "keep-aspect"], "description": "Maps to virtualserver_hostbanner_mode values 0, 1, and 2 respectively." }
+      }
+    },
+    "hostButton": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": { "type": "string", "format": "uri", "description": "Maps to virtualserver_hostbutton_url." },
+        "image-url": { "type": "string", "format": "uri", "description": "Maps to virtualserver_hostbutton_gfx_url." },
+        "tooltip": { "type": "string", "description": "Maps to virtualserver_hostbutton_tooltip." }
+      }
+    },
+    "antiFlood": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command-block-points": { "type": "integer", "minimum": 0, "description": "Maps to virtualserver_antiflood_points_needed_command_block." },
+        "ip-block-points": { "type": "integer", "minimum": 0, "description": "Maps to virtualserver_antiflood_points_needed_ip_block." },
+        "plugin-block-points": { "type": "integer", "minimum": 0, "description": "Maps to virtualserver_antiflood_points_needed_plugin_block." },
+        "points-tick-reduction": { "type": "integer", "minimum": 0, "description": "Maps to virtualserver_antiflood_points_tick_reduce." }
+      }
+    },
+    "logging": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "client": { "type": "boolean", "description": "Maps to virtualserver_log_client." },
+        "channel": { "type": "boolean", "description": "Maps to virtualserver_log_channel." },
+        "permissions": { "type": "boolean", "description": "Maps to virtualserver_log_permissions." },
+        "server": { "type": "boolean", "description": "Maps to virtualserver_log_server." },
+        "file-transfer": { "type": "boolean", "description": "Maps to virtualserver_log_filetransfer." },
+        "query": { "type": "boolean", "description": "Maps to virtualserver_log_query." }
+      }
+    },
+    "groups": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["server", "channel"],
+      "properties": {
+        "server": { "type": "array", "items": { "$ref": "#/$defs/group" } },
+        "channel": { "type": "array", "items": { "$ref": "#/$defs/group" } }
+      }
+    },
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "permissions"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "sort-order": { "type": "integer", "description": "Maps to the group's sort ID." },
+        "permissions": { "type": "array", "items": { "$ref": "#/$defs/permission" } }
+      }
+    },
+    "permission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "TeamSpeak permission name (permsid)." },
+        "value": {
+          "oneOf": [
+            { "type": "integer" },
+            { "type": "boolean" }
+          ]
+        },
+        "negated": { "type": "boolean" },
+        "skip": { "type": "boolean" },
+        "grant": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "channel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "description": { "type": "string", "description": "Maps to channel_description." },
+        "topic": { "type": "string", "description": "Maps to channel_topic." },
+        "type": { "enum": ["permanent", "semi-permanent", "temporary"], "description": "Maps to the channel persistence flags." },
+        "icon-file": { "$ref": "#/$defs/assetFile" },
+        "sort-order": { "type": "integer", "description": "Maps to channel_order." },
+        "default": { "type": "boolean", "description": "Maps to channel_flag_default." },
+        "codec": { "enum": ["opus-voice", "opus-music"], "description": "Maps to channel_codec." },
+        "codec-quality": { "type": "integer", "minimum": 1, "maximum": 10, "description": "Maps to channel_codec_quality." },
+        "max-clients": { "type": "integer", "minimum": 0, "description": "Maps to channel_maxclients; 0 means unlimited." },
+        "max-family-clients": { "type": "integer", "minimum": 0, "description": "Maps to channel_maxfamilyclients; 0 means unlimited." },
+        "needed-talk-power": { "type": "integer", "minimum": 0, "description": "Maps to channel_needed_talk_power." },
+        "password-secret-ref": { "type": "string", "description": "External secret reference resolved to the channel password." },
+        "permissions": {
+          "type": "array",
+          "description": "Per-channel permission assignments for a group or client.",
+          "items": { "$ref": "#/$defs/channelPermission" }
+        },
+        "children": { "type": "array", "items": { "$ref": "#/$defs/channel" } }
+      }
+    },
+    "channelPermission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value"],
+      "properties": {
+        "group": { "type": "string" },
+        "client-identity": { "type": "string" },
+        "name": { "type": "string", "minLength": 1 },
+        "value": {
+          "oneOf": [
+            { "type": "integer" },
+            { "type": "boolean" }
+          ]
+        },
+        "negated": { "type": "boolean" },
+        "skip": { "type": "boolean" },
+        "grant": { "type": "integer", "minimum": 0 }
+      },
+      "anyOf": [{ "required": ["group"] }, { "required": ["client-identity"] }]
+    },
+    "client": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["identity"],
+      "properties": {
+        "identity": { "type": "string", "minLength": 1, "description": "TeamSpeak unique client identity resolved with client database query commands." },
+        "nickname": { "type": "string", "description": "Maps to the client's editable database nickname." },
+        "server-groups": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "channel-groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["channel", "group"],
+            "properties": {
+              "channel": { "type": "string" },
+              "group": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "moderation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bans": { "type": "array", "items": { "$ref": "#/$defs/ban" } }
+      }
+    },
+    "ban": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "identity": { "type": "string" },
+        "ip": { "type": "string" },
+        "name": { "type": "string" },
+        "reason": { "type": "string" },
+        "duration-seconds": { "type": "integer", "minimum": 0, "description": "Maps to the ServerQuery ban duration; 0 means permanent." }
+      },
+      "anyOf": [{ "required": ["identity"] }, { "required": ["ip"] }, { "required": ["name"] }]
+    }
+  }
+}
