@@ -88,7 +88,15 @@ The task can run the [TS6 Roadie](https://github.com/knkwebservices/ts6-roadie) 
 
 After the bot joins, give it a server group with `i_channel_join_power`, `i_client_talk_power` and `i_channel_subscribe_power`. Add your TeamSpeak unique ID (send `!whoami` to the bot) to `admins` in `bot/config.json`.
 
-YouTube often blocks downloads from AWS addresses ("Sign in to confirm you're not a bot"). Radio streams are not affected. Fixing YouTube needs a cookies file from a throwaway Google account, which must never be committed.
+### YouTube cookies
+
+YouTube often blocks downloads from AWS addresses ("Sign in to confirm you're not a bot"). Radio streams are not affected. The bot passes a cookies file to yt-dlp, taken from the Secrets Manager secret `teamspeak6-server-roadie-youtube-cookies`. Use a throwaway Google account, never a personal one, and never commit the cookies.
+
+1. Export the cookies as described in the [yt-dlp FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp): sign in to YouTube in a private window, open `https://www.youtube.com/robots.txt` in the same tab, export with the "Get cookies.txt LOCALLY" extension, then close the private window without signing out.
+2. In the Secrets Manager console, open `teamspeak6-server-roadie-youtube-cookies`, choose **Retrieve secret value → Edit → Plaintext**, replace the value with the whole file and save.
+3. Force a new deployment of `teamspeak6-service` in the ECS console (Update service → Force new deployment). ECS reads secrets only when a task starts. This briefly takes the server offline.
+
+The startup script converts Windows line endings. While the secret holds the placeholder `none`, the bot runs without cookies. When YouTube starts blocking again, export fresh cookies and repeat steps 2 and 3.
 
 ## Recovering from deleted target groups
 

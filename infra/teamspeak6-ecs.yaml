@@ -184,6 +184,16 @@ Resources:
         PasswordLength: 48
         ExcludePunctuation: true
 
+  # YouTube cookies (Netscape cookies.txt) for the music bot, from a throwaway Google account.
+  # CloudFormation only sets the placeholder when it creates the secret; paste the real file
+  # in the Secrets Manager console and force a new ECS deployment. Never commit the cookies.
+  RoadieYoutubeCookies:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub "${AWS::StackName}-roadie-youtube-cookies"
+      Description: YouTube cookies.txt for the Roadie music bot (throwaway Google account)
+      SecretString: "none"
+
   TeamSpeakLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -210,7 +220,9 @@ Resources:
               - Effect: Allow
                 Action:
                   - secretsmanager:GetSecretValue
-                Resource: !Ref TeamSpeakQueryApiKey
+                Resource:
+                  - !Ref TeamSpeakQueryApiKey
+                  - !Ref RoadieYoutubeCookies
         - PolicyName: PushLogsToCloudWatch
           PolicyDocument:
             Version: "2012-10-17"
@@ -350,6 +362,9 @@ Resources:
             Environment:
               - Name: TSBOT_DATA
                 Value: /data
+            Secrets:
+              - Name: YTDLP_COOKIES
+                ValueFrom: !Ref RoadieYoutubeCookies
             MountPoints:
               - SourceVolume: roadie-data
                 ContainerPath: /data
