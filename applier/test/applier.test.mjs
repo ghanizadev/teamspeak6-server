@@ -11,6 +11,7 @@ import { changedProperties, desiredServerProperties, UNLIMITED } from "../src/se
 import { serializeSettings, validateSettings } from "../src/settings.mjs";
 import { loadSettings, loadSettingsFromS3 } from "../src/source.mjs";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
+import { createServer } from "node:http";
 import { createWebQuery } from "../src/webquery.mjs";
 
 const settingsPath = fileURLToPath(new URL("../../config/teamspeak/server-settings.yaml", import.meta.url));
@@ -114,6 +115,7 @@ test("server block maps to virtualserver properties", () => {
     assert.equal(properties.virtualserver_hostmessage_mode, 2);
     assert.equal(properties.virtualserver_hostbanner_mode, 2);
     assert.equal(properties.virtualserver_max_upload_total_bandwidth, UNLIMITED);
+    assert.equal(properties.virtualserver_upload_quota, "4294967295", "quotas use the 32-bit unlimited value");
     assert.equal(properties.virtualserver_weblist_enabled, 0);
     assert.equal(properties.virtualserver_log_query, 0);
     assert.equal(properties.virtualserver_log_client, 1);
@@ -245,4 +247,24 @@ test("prepare CLI writes minified JSON, prints its hash, and rejects invalid fil
 
     const bad = spawnSync(process.execPath, [script, fileURLToPath(new URL("../package.json", import.meta.url)), output], { encoding: "utf8" });
     assert.equal(bad.status, 1);
+});
+
+test("the default transport reaches WebQuery on port 10080, which fetch() refuses", async (t) => {
+    const received = [];
+    const server = createServer((request, response) => {
+        let body = "";
+        request.on("data", (chunk) => (body += chunk));
+        request.on("end", () => {
+            received.push({ url: request.url, key: request.headers["x-api-key"], body: JSON.parse(body) });
+            response.setHeader("content-type", "application/json");
+            response.end(JSON.stringify({ status: { code: 0, message: "ok" }, body: [{ virtualserver_name: "Live" }] }));
+        });
+    });
+    await new Promise((resolve, reject) => server.once("error", reject).listen(10080, "127.0.0.1", resolve));
+    t.after(() => server.close());
+
+    await assert.rejects(fetch("http://127.0.0.1:10080/1/serverinfo", { method: "POST" }), /fetch failed/);
+    const client = createWebQuery({ baseUrl: "http://127.0.0.1:10080", apiKey: "test-key" });
+    assert.deepEqual(await client.call("serverinfo"), [{ virtualserver_name: "Live" }]);
+    assert.deepEqual(received, [{ url: "/1/serverinfo", key: "test-key", body: {} }]);
 });

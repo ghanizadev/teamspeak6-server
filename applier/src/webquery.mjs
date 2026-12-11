@@ -1,6 +1,35 @@
 // Minimal TeamSpeak 6 WebQuery client.
-// Verified in this repo: POST {base}/{sid}/{command} with a JSON body and an x-api-key header;
-// success is { status: { code: 0 } }. Assumed: list commands return their rows in `body`.
+// Verified against a live 6.0.0-beta15 server: POST {base}/{sid}/{command} with a JSON body and
+// an x-api-key header; success is { status: { code: 0 } } with rows in `body`, all values strings.
+//
+// Uses node:http rather than fetch: WebQuery's default port 10080 is on the Fetch standard's
+// blocked-port list, so fetch() fails with "bad port" before sending anything.
+import http from "node:http";
+import https from "node:https";
+
+/** A fetch-shaped POST over node:http(s), enough for this client. */
+export function httpPost(url, { headers, body }) {
+    const target = new URL(url);
+    const transport = target.protocol === "https:" ? https : http;
+    return new Promise((resolve, reject) => {
+        const request = transport.request(
+            target,
+            { method: "POST", headers: { ...headers, "content-length": Buffer.byteLength(body) }, timeout: 15000 },
+            (response) => {
+                const chunks = [];
+                response.on("data", (chunk) => chunks.push(chunk));
+                response.on("end", () => {
+                    const text = Buffer.concat(chunks).toString("utf8");
+                    resolve({ status: response.statusCode, json: async () => JSON.parse(text) });
+                });
+                response.on("error", reject);
+            },
+        );
+        request.on("timeout", () => request.destroy(new Error(`Request to ${target.origin} timed out`)));
+        request.on("error", reject);
+        request.end(body);
+    });
+}
 
 export class WebQueryError extends Error {
     constructor(command, status) {
@@ -10,7 +39,7 @@ export class WebQueryError extends Error {
     }
 }
 
-export function createWebQuery({ baseUrl, apiKey, serverId = 1, fetch = globalThis.fetch }) {
+export function createWebQuery({ baseUrl, apiKey, serverId = 1, fetch = httpPost }) {
     if (!apiKey) throw new Error("A WebQuery API key is required");
     const root = baseUrl.replace(/\/+$/, "");
 

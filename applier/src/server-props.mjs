@@ -1,9 +1,11 @@
 // Maps the `server` block of server-settings.yaml to TeamSpeak virtualserver_* properties.
-// Property names follow the schema descriptions (TeamSpeak 3 ServerQuery names); they are
-// assumed, not yet verified, to be unchanged in TeamSpeak 6 WebQuery.
+// Property names follow the schema descriptions (TeamSpeak 3 ServerQuery names). serverinfo on a
+// live TeamSpeak 6 server returns them unchanged; serveredit accepting each one is not yet verified.
 
-// TeamSpeak stores "unlimited" bandwidth and quotas as the largest unsigned 64-bit value.
+// "Unlimited" as the server reports it (checked on a live 6.0.0-beta15 server): bandwidth
+// limits use the largest unsigned 64-bit value, transfer quotas the largest unsigned 32-bit value.
 export const UNLIMITED = "18446744073709551615";
+export const UNLIMITED_QUOTA = "4294967295";
 
 const CODEC_ENCRYPTION = { "per-channel": 0, disabled: 1, enabled: 2 };
 const HOST_MESSAGE_MODE = { none: 0, log: 1, modal: 2, "modal-quit": 3 };
@@ -11,6 +13,7 @@ const HOST_BANNER_MODE = { "no-adjust": 0, stretch: 1, "keep-aspect": 2 };
 
 const flag = (value) => (value ? 1 : 0);
 const limit = (value) => (value === -1 ? UNLIMITED : value);
+const quota = (value) => (value === -1 ? UNLIMITED_QUOTA : value);
 
 const SCALARS = [
     [["name"], "virtualserver_name"],
@@ -28,8 +31,8 @@ const SCALARS = [
     [["host-button", "tooltip"], "virtualserver_hostbutton_tooltip"],
     [["max-upload-bandwidth-bytes-per-second"], "virtualserver_max_upload_total_bandwidth", limit],
     [["max-download-bandwidth-bytes-per-second"], "virtualserver_max_download_total_bandwidth", limit],
-    [["upload-quota-bytes"], "virtualserver_upload_quota", limit],
-    [["download-quota-bytes"], "virtualserver_download_quota", limit],
+    [["upload-quota-bytes"], "virtualserver_upload_quota", quota],
+    [["download-quota-bytes"], "virtualserver_download_quota", quota],
     [["reserved-slots"], "virtualserver_reserved_slots"],
     [["weblist-enabled"], "virtualserver_weblist_enabled", flag],
     [["anti-flood", "command-block-points"], "virtualserver_antiflood_points_needed_command_block"],

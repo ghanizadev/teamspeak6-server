@@ -1,9 +1,10 @@
 // Creates missing server and channel groups and adds or updates their permissions.
 // Additive only: groups and permissions that the file does not list are never removed.
 //
-// Command and parameter names follow TeamSpeak 3 ServerQuery and are assumed, not yet
-// verified, to be the same in TeamSpeak 6 WebQuery. In particular the "-permsid" option
-// (list permissions by name instead of numeric ID) is a guess at how WebQuery takes flags.
+// Command names follow TeamSpeak 3 ServerQuery. Verified on a live 6.0.0-beta15 server:
+// servergrouplist/channelgrouplist rows (sgid/cgid, name, type: 0 template, 1 regular,
+// 2 query) and servergrouppermlist with {"-permsid": ""} returning permsid instead of permid.
+// The add/addperm commands are not yet verified.
 
 const REGULAR_GROUP = "1";
 
