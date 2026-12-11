@@ -56,3 +56,8 @@ test("the workflow never prints secrets and ships the settings as a file", () =>
     assert.match(workflow, /prepare\.mjs config\/teamspeak\/server-settings\.yaml deploy\/server-settings\.json/);
     assert.match(workflow, /ssh ts6 \/srv\/ts6\/deploy\/deploy\.sh/);
 });
+
+test("the mounted config files stay readable by the container users", () => {
+    assert.match(deployScript, /chmod 644 tsserver\.yaml server-settings\.json/);
+    assert.match(workflow, /chmod 644 deploy\/tsserver\.yaml/);
+});
