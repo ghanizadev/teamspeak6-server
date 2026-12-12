@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Roadie and the applier are built from this repository exactly like the deploy builds them,
       # so the scan needs no AWS access.
