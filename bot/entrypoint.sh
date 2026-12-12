@@ -1,7 +1,7 @@
 #!/bin/sh
 # Copies the bot config (bot/config.json, baked into the image) into the data folder,
 # writes the YouTube cookies file, then starts the bot. Everything else in $TSBOT_DATA
-# (identity.json, playlists, state) stays on EFS between restarts.
+# (identity.json, playlists, state) stays on the data disk (/srv/ts6/roadie) between restarts.
 set -eu
 
 mkdir -p "$TSBOT_DATA"

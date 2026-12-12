@@ -37,18 +37,8 @@ If the server doesn't answer WebQuery within two minutes after an update, `deplo
 
 1. **Deploy key.** Create an SSH key pair for the workflow, for example `ssh-keygen -t ed25519 -f ts6-deploy -C ts6-deploy -N ""`. In the repository's `Prod` environment, add the private key as the secret `LIGHTSAIL_SSH_PRIVATE_KEY` and the public key (the one line in `ts6-deploy.pub`) as the variable `LIGHTSAIL_DEPLOY_PUBLIC_KEY`. Keep the private key out of the repository.
 2. **Domain.** Create a Route 53 public hosted zone for `ghanizadev.com` and point the domain's name servers at it at your registrar. Add its ID as the variable `ROUTE53_HOSTED_ZONE_ID`, and optionally `TS_DOMAIN_NAME` (default `ts.ghanizadev.com`). Without a hosted zone ID the stack skips the record and you connect by IP.
-3. **IAM.** Apply `infra/teamspeak6-deploy-policy.json` to the deployment IAM user. It adds Lightsail, Route 53 and reading the new secrets.
+3. **IAM.** Apply `infra/teamspeak6-deploy-policy.json` to the deployment IAM user. It allows the Lightsail stack, its Route 53 record, its secrets and the two ECR image repositories, nothing else.
 4. **Bundle names.** The template defaults to bundle `small_3_1` and blueprint `ubuntu_24_04`. Check they exist in São Paulo with `aws lightsail get-bundles --region sa-east-1` and `aws lightsail get-blueprints --region sa-east-1`, and change `config/parameters.json` if not.
-
-## Moving from ECS to Lightsail
-
-The Lightsail server starts on an empty MariaDB database: the old SQLite data is not carried over, so channels and privilege keys are created again. The server settings and groups in `server-settings.yaml` are applied on every deploy. The old ECS stack (`teamspeak6-server`, `infra/teamspeak6-ecs.yaml`) keeps running until you delete it.
-
-1. Merge and let the deploy workflow run. It creates the Lightsail stack, starts MariaDB, TeamSpeak and the bot, and applies the settings.
-2. Get the Server Admin privilege key that TeamSpeak prints on its first start: `ssh -i ts6-deploy deploy@<StaticIpAddress> "docker logs ts6-teamspeak-1 2>&1 | grep -i token"`, and use it in the client.
-3. Paste the YouTube cookies into the secret `teamspeak6-server-lightsail-roadie-youtube-cookies` and rerun the deploy workflow.
-4. Connect to `ts.ghanizadev.com` (or the `StaticIpAddress` output) and check the server and the bot.
-5. Delete the old stack: `aws cloudformation delete-stack --stack-name teamspeak6-server`. Its EFS file system is retained by design; delete it in the EFS console once you no longer need it as a backup. The settings bucket `teamspeak6-server-settings-<account-id>` is no longer used either.
 
 ## Server configuration
 
@@ -116,7 +106,7 @@ The data disk (`/srv/ts6`: MariaDB, TeamSpeak files, bot data) has daily automat
 
 ## Music bot (TS6 Roadie)
 
-The `roadie` container runs [TS6 Roadie](https://github.com/knkwebservices/ts6-roadie). It shares the TeamSpeak container's network and connects to `127.0.0.1:9987`, as it did in the ECS task, so it needs no query access. Don't point it at a bare hostname such as `teamspeak`: its TeamSpeak library first looks a dotless name up as a myTeamSpeak server nickname. Each deploy checks that the bot joined and prints its log if it didn't.
+The `roadie` container runs [TS6 Roadie](https://github.com/knkwebservices/ts6-roadie). It shares the TeamSpeak container's network and connects to `127.0.0.1:9987`, so it needs no query access. Don't point it at a bare hostname such as `teamspeak`: its TeamSpeak library first looks a dotless name up as a myTeamSpeak server nickname. Each deploy checks that the bot joined and prints its log if it didn't.
 
 - `bot/Dockerfile` builds the image (Roadie version and yt-dlp version are build arguments). `bot/config.json` is baked into the image.
 - The deploy workflow builds and pushes the image to the ECR repository `teamspeak6-server-roadie`, tagged with the git hash of the `bot/` folder, so it is rebuilt only when something in `bot/` changes.
@@ -134,7 +124,3 @@ YouTube often blocks downloads from cloud addresses ("Sign in to confirm you're 
 3. Rerun the deploy workflow (Actions → Deploy TeamSpeak 6 to Lightsail → Run workflow). Only the bot restarts.
 
 The startup script converts Windows line endings. While the secret holds the placeholder `none`, the bot runs without cookies.
-
-## Legacy ECS stack
-
-`infra/teamspeak6-ecs.yaml` and `scripts/forward-webquery.*` belong to the old ECS deployment. They stay until the old stack is deleted. The deploy workflow no longer deploys them.
