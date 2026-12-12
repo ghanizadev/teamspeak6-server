@@ -45,7 +45,7 @@ test("Caddy is locked down", () => {
 
 test("caddy-init can rerun once Caddy owns its certificate folders", () => {
     // Without DAC_READ_SEARCH, root can't walk Caddy's 0700 folders and every deploy after the first fails.
-    const init = compose.split("  caddy-init:\n")[1];
+    const init = compose.split("\n  caddy-init:\n")[1];
     assert.match(init, /cap_add: \[CHOWN, DAC_READ_SEARCH\]/);
     assert.match(init, /network_mode: none/);
 });
