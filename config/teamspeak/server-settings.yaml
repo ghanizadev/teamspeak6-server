@@ -229,7 +229,7 @@ afk:
   # Send people back to the room they came from once they talk, clear away or unmute the sound.
   move-back: true
   message: "Você foi movido para a sala AFK por inatividade. Fale, tire o status de ausente ou ligue o som para voltar à sua sala."
-  check-seconds: 30
+  check-seconds: 10
   # Bots are never moved.
   exempt-server-groups:
     - "Roadie"

@@ -399,7 +399,7 @@ Rules to remember:
 
 ## AFK mover
 
-The `afk-mover` container moves people who are away into the `AFK` channel, and back to their room when they return. It uses the applier's image and talks to the server through WebQuery with the API key, so it never shows up as a client. It checks every 30 seconds and uses about 50 MB of memory (capped at 128 MB).
+The `afk-mover` container moves people who are away into the `AFK` channel, and back to their room when they return. It uses the applier's image and talks to the server through WebQuery with the API key, so it never shows up as a client. It checks every 10 seconds and uses about 50 MB of memory (capped at 128 MB).
 
 The rules live in the `afk` block of `config/teamspeak/server-settings.yaml`. Each one is in minutes, and `0` turns it off:
 
@@ -410,7 +410,7 @@ The rules live in the `afk` block of `config/teamspeak/server-settings.yaml`. Ea
 | `sound-muted-minutes` | Their speakers or headphones have been muted (or switched off) this long |
 | `mic-muted-minutes` | Their microphone has been muted this long. Off by default, since many people mute just to listen |
 
-With `move-back: true`, someone the mover put in AFK goes back to their old room as soon as they talk, clear away and unmute their sound. People who walk into AFK themselves stay there. Members of `exempt-server-groups` (Roadie) and people in `exempt-channels` (Lobby, where nobody can talk, so everyone looks idle) are never moved. `message` is sent privately when someone is moved. Set `enabled: false` to switch the mover off.
+With `move-back: true`, someone the mover put in AFK goes back to their old room once the reason is gone: they clear away, or unmute their sound. Someone moved for being idle goes back once they talk or type. Nobody goes back while still away or with the sound muted. People who walk into AFK themselves stay there. Members of `exempt-server-groups` (Roadie) and people in `exempt-channels` (Lobby, where nobody can talk, so everyone looks idle) are never moved. `message` is sent privately when someone is moved. Set `enabled: false` to switch the mover off.
 
 To change a rule, edit the file and open a PR. The deploy recreates the mover so it reads the new file. Its log: `docker compose logs afk-mover` on the host.
 

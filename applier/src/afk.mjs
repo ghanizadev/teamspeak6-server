@@ -22,8 +22,6 @@ export const AFK_DEFAULTS = {
     "exempt-channels": [],
 };
 
-// A client counts as back once it has been active this recently (talked or typed).
-const BACK_IDLE_MS = 60_000;
 
 /** The `afk` block with defaults filled in. */
 export function afkConfig(settings) {
@@ -45,6 +43,7 @@ export function normalizeClient(row) {
         away: flag(row.client_away),
         // A sound device that is switched off counts as muted too.
         soundMuted: flag(row.client_output_muted) || (row.client_output_hardware !== undefined && !flag(row.client_output_hardware)),
+        talking: flag(row.client_flag_talking),
         micMuted: flag(row.client_input_muted) || (row.client_input_hardware !== undefined && !flag(row.client_input_hardware)),
         groups: String(row.client_servergroups ?? "")
             .split(",")
@@ -92,15 +91,15 @@ export function planAfkMoves({ clients, channels, groups, config, state, now }) 
         if (client.groups.some((sgid) => exemptGroups.has(sgid))) continue;
 
         if (client.cid === afk.cid) {
-            const from = state.movedFrom.get(client.clid);
-            if (from === undefined) continue;
-            const back = !client.away && !client.soundMuted && client.idleMs !== undefined && client.idleMs < BACK_IDLE_MS
-                && !(minutes(config["mic-muted-minutes"]) > 0 && client.micMuted);
-            if (back && config["move-back"]) {
+            const moved = state.movedFrom.get(client.clid);
+            if (moved === undefined) continue;
+            if (config["move-back"] && isBack(client, moved, config)) {
                 state.movedFrom.delete(client.clid);
-                if (channelIds.has(from)) {
-                    result.moves.push({ clid: client.clid, cid: from, nickname: client.nickname, reason: "back", back: true });
+                if (channelIds.has(moved.cid)) {
+                    result.moves.push({ clid: client.clid, cid: moved.cid, nickname: client.nickname, reason: "back", back: true });
                 }
+            } else if (client.idleMs !== undefined) {
+                moved.lastIdleMs = client.idleMs;
             }
             continue;
         }
@@ -110,7 +109,7 @@ export function planAfkMoves({ clients, channels, groups, config, state, now }) 
 
         const reason = afkReason(client, since, config, now);
         if (reason) {
-            state.movedFrom.set(client.clid, client.cid);
+            state.movedFrom.set(client.clid, { cid: client.cid, reason, lastIdleMs: client.idleMs });
             result.moves.push({ clid: client.clid, cid: afk.cid, nickname: client.nickname, reason, back: false });
         }
     }
@@ -118,6 +117,20 @@ export function planAfkMoves({ clients, channels, groups, config, state, now }) 
     for (const clid of [...state.since.keys()]) if (!online.has(clid)) state.since.delete(clid);
     for (const clid of [...state.movedFrom.keys()]) if (!online.has(clid)) state.movedFrom.delete(clid);
     return result;
+}
+
+/**
+ * Whether a client the mover put in AFK has returned. Nobody returns while away or with the sound
+ * muted (or the microphone, when that rule is on). Beyond that, someone moved for being away or
+ * muted is back as soon as that is undone; someone moved for being idle is back once they do
+ * something: they are talking, or their idle time went down since the last check.
+ */
+export function isBack(client, moved, config) {
+    if (client.away || client.soundMuted) return false;
+    if (minutes(config["mic-muted-minutes"]) > 0 && client.micMuted) return false;
+    if (moved.reason !== "idle") return true;
+    if (client.talking) return true;
+    return client.idleMs !== undefined && moved.lastIdleMs !== undefined && client.idleMs < moved.lastIdleMs;
 }
 
 function afkReason(client, since, config, now) {
