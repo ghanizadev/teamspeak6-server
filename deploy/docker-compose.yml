@@ -75,6 +75,8 @@ services:
     environment:
       TSBOT_DATA: /data
       TSBOT_SERVER_ADDRESS: 127.0.0.1:9987
+      # Server password (Secrets Manager, written to .env by the deploy); empty when the server has none.
+      TSBOT_SERVER_PASSWORD: ${TS6_SERVER_PASSWORD:-}
       YTDLP_COOKIES_FILE: /run/secrets/youtube-cookies.txt
       # Changes when the cookies secret changes, so the bot restarts and reads the new file.
       YTDLP_COOKIES_SHA: ${ROADIE_COOKIES_SHA:-}
@@ -93,6 +95,8 @@ services:
       TS6_SETTINGS_FILE: /settings/server-settings.json
       TS6_WEBQUERY_URL: http://127.0.0.1:10080
       TSSERVER_QUERY_ADMIN_API_KEY: ${TS6_QUERY_API_KEY}
+      # Resolves `password-secret-ref: env:TS6_SERVER_PASSWORD` in the settings file.
+      TS6_SERVER_PASSWORD: ${TS6_SERVER_PASSWORD:-}
     volumes:
       - ./server-settings.json:/settings/server-settings.json:ro
     logging: *logging

@@ -73,3 +73,15 @@ test("a new cookies value restarts the bot", () => {
     assert.match(workflow, /ROADIE_COOKIES_SHA=\$\(sha256sum deploy\/secrets\/youtube-cookies\.txt/);
     assert.match(compose, /YTDLP_COOKIES_SHA: \$\{ROADIE_COOKIES_SHA:-\}/);
 });
+
+test("the server password comes from Secrets Manager and reaches the applier and Roadie", () => {
+    assert.match(template, /ServerPassword:\n    Type: AWS::SecretsManager::Secret/);
+    assert.match(workflow, /TS6_SERVER_PASSWORD="\$\(secret "\$\(output ServerPasswordSecretName\)"\)"/);
+    assert.match(workflow, /::add-mask::\$TS6_SERVER_PASSWORD/);
+    assert.match(workflow, /prepare\.mjs --check-secrets/);
+    assert.match(workflow, /echo "TS6_SERVER_PASSWORD='\$\{TS6_SERVER_PASSWORD\}'"/);
+    const applier = compose.split("  applier:\n")[1];
+    assert.match(applier, /TS6_SERVER_PASSWORD: \$\{TS6_SERVER_PASSWORD:-\}/);
+    const roadie = compose.split("  roadie:\n")[1].split("\n\n")[0];
+    assert.match(roadie, /TSBOT_SERVER_PASSWORD: \$\{TS6_SERVER_PASSWORD:-\}/);
+});

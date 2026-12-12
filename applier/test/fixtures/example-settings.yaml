@@ -7,7 +7,7 @@ server:
   name: "Example Community Server"
   welcome-message: "Welcome to the server! Please read the community guidelines."
   max-clients: 64
-  password-secret-ref: "secret://teamspeak/server-password"
+  password-secret-ref: "env:TS6_SERVER_PASSWORD"
   icon-file: "assets/server-icon.png"
   codec-encryption-mode: "per-channel"
   default-groups:

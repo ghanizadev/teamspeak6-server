@@ -203,6 +203,18 @@ Resources:
         PasswordLength: 40
         ExcludePunctuation: true
 
+  # Server password, for people who are not members yet. Generated once (letters and digits only,
+  # so it fits in an invite link). To change it, edit the value in the Secrets Manager console and
+  # rerun the deploy workflow; CloudFormation never overwrites it after creation.
+  ServerPassword:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub "${AWS::StackName}-server-password"
+      Description: TeamSpeak server password (applied by the settings applier, used by Roadie)
+      GenerateSecretString:
+        PasswordLength: 24
+        ExcludePunctuation: true
+
   # YouTube cookies (Netscape cookies.txt) for the music bot, from a throwaway Google account.
   # CloudFormation only sets the placeholder; paste the real file in the Secrets Manager console
   # and rerun the deploy workflow. Never commit the cookies.
@@ -231,6 +243,9 @@ Outputs:
 
   DatabasePasswordSecretName:
     Value: !Sub "${AWS::StackName}-mariadb-password"
+
+  ServerPasswordSecretName:
+    Value: !Sub "${AWS::StackName}-server-password"
 
   RoadieCookiesSecretName:
     Value: !Sub "${AWS::StackName}-roadie-youtube-cookies"
