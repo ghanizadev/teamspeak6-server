@@ -26,7 +26,7 @@ One Lightsail instance (Ubuntu 24.04, 2 GB RAM, bundle `small_3_1`) runs five co
 
 | Container | What it does |
 | --- | --- |
-| `teamspeak` | The TeamSpeak 6 server (`teamspeaksystems/teamspeak6-server:latest`) |
+| `teamspeak` | The TeamSpeak 6 server (`teamspeaksystems/teamspeak6-server`, pinned version) |
 | `mariadb` | The server's database (MariaDB 11.4) |
 | `roadie` | The music bot. Joins the server as a normal client |
 | `applier` | Applies `server-settings.yaml` through WebQuery. Runs once per deploy, then exits |
@@ -101,7 +101,7 @@ The workflow:
 
 **Rollback.** If TeamSpeak doesn't answer WebQuery within two minutes, `deploy.sh` puts back the previous `.env` (image tags and secrets), starts that again and fails the job.
 
-**Upgrades.** The TeamSpeak image is `latest`, pulled on every deploy. To control upgrades, pin a tag in `deploy/docker-compose.yml`, for example `teamspeaksystems/teamspeak6-server:v6.0.0-beta15` (check the tag exists on Docker Hub first).
+**Upgrades.** The TeamSpeak image is pinned by version and digest in `deploy/docker-compose.yml` (`6.0.0-beta15`), so a deploy never upgrades it by surprise. Dependabot opens a PR when a new version is published, and the daily security scan opens the issue **TeamSpeak: a newer server image is available** when `latest` moves past the pin (in case Dependabot doesn't jump from a beta to a final release). Merge the PR, or change the tag and digest yourself, to upgrade.
 
 ## Common changes, by example
 
@@ -426,7 +426,7 @@ Caddy serves the files in `assets/public` at `https://ts.ghanizadev.com/assets/<
 - Its own Docker network. It can't reach TeamSpeak, MariaDB, WebQuery or the bot, and it gets no secrets.
 - Only `deploy/web` is mounted, read-only. No directory listing, no admin API, GET and HEAD only.
 
-**CVE alarm.** **Security scan (CVE alarm)** runs every day at 06:00 UTC (and on **Actions → Run workflow**). It scans every image the server runs with Trivy. A HIGH or CRITICAL CVE that has a fix, or any fixable CVE in Caddy, opens or updates the issue **Security scan: fixable CVEs in the server images** (label `security`) and fails the run, so GitHub emails you. A clean scan closes the issue. Dependabot opens weekly update PRs for the image tags, npm packages and actions.
+**CVE alarm.** **Security scan (CVE alarm)** runs every day at 06:00 UTC (and on **Actions → Run workflow**). It scans every image the server runs with Trivy. A HIGH or CRITICAL CVE that has a fix, or any fixable CVE in Caddy, opens or updates the issue **Security scan: fixable CVEs in the server images** (label `security`) and fails the run, so GitHub emails you. A clean scan closes the issue. Dependabot opens weekly update PRs for the image tags (TeamSpeak, Caddy, MariaDB), npm packages and actions.
 
 **When the alarm fires:**
 

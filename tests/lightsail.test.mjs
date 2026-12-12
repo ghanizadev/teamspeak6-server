@@ -61,6 +61,13 @@ test("the DNS record is optional and points at the static IP", () => {
     assert.match(template, /- !GetAtt StaticIp\.IpAddress/);
 });
 
+test("every third-party image is pinned by version and digest", () => {
+    for (const name of ["teamspeaksystems/teamspeak6-server", "caddy"]) {
+        assert.match(compose, new RegExp(`image: ${name}:[0-9][^@\\s]*@sha256:[0-9a-f]{64}`), name);
+    }
+    assert.doesNotMatch(compose, /:latest/);
+});
+
 test("WebQuery is published on host loopback only", () => {
     assert.match(compose, /"127\.0\.0\.1:10080:10080\/tcp"/);
     assert.doesNotMatch(compose, /"10080:10080/);

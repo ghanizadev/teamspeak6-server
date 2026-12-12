@@ -115,6 +115,28 @@ jobs:
             gh api -X PATCH "repos/$REPO/issues/$number" -f state=closed -f state_reason=completed >/dev/null
           done
 
+      # Dependabot may not jump from a beta tag to a final release, so also compare the pinned
+      # TeamSpeak image with `latest` and open an issue when a newer one is out.
+      - name: Check for a newer TeamSpeak server image
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TITLE: "TeamSpeak: a newer server image is available"
+        run: |
+          pinned=$(grep -E '^\s+image: teamspeaksystems/teamspeak6-server:' deploy/docker-compose.yml | awk '{print $2}')
+          latest=$(docker buildx imagetools inspect teamspeaksystems/teamspeak6-server:latest --format '{{json .Manifest}}' | jq -r .digest)
+          echo "Pinned: $pinned"
+          echo "latest: $latest"
+          case "$pinned" in *"@$latest") echo "The pinned TeamSpeak image is the latest one."; exit 0 ;; esac
+          open=$(gh api "repos/$REPO/issues?state=open&per_page=100" --jq "map(select(.title == \"$TITLE\")) | length")
+          if [ "$open" = "0" ]; then
+            body="The server runs \`$pinned\`, but \`teamspeaksystems/teamspeak6-server:latest\` is now \`$latest\`. Check the release notes, then pin the new version and digest in \`deploy/docker-compose.yml\` (or merge the Dependabot PR if there is one). The update restarts the server for 10 to 20 seconds."
+            gh api "repos/$REPO/issues" -f title="$TITLE" -f body="$body" -f "labels[]=dependencies" \
+              -f "assignees[]=${{ github.repository_owner }}" >/dev/null
+            echo "Opened an issue"
+          fi
+
       - name: Fail when CVEs were found
         if: steps.report.outputs.found == 'true'
         run: |

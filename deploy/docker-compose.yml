@@ -40,8 +40,9 @@ services:
         max-file: "3"
 
   teamspeak:
-    # Pin a version tag here to control upgrades; every deploy pulls this tag again.
-    image: teamspeaksystems/teamspeak6-server:latest
+    # Pinned by version and digest. Dependabot opens a PR for a new version, and the daily security
+    # scan opens an issue when `latest` moves past this pin (for example, from a beta to 6.0.0).
+    image: teamspeaksystems/teamspeak6-server:6.0.0-beta15@sha256:2014c2c6798e71c05ba8bcd500e39f337b7da851df1e411d67054bc198518064
     restart: unless-stopped
     depends_on:
       mariadb:

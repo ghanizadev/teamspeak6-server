@@ -2,7 +2,7 @@
 # (PRs for published advisories) are switched on in Settings > Code security.
 version: 2
 updates:
-  # Image tags in deploy/docker-compose.yml (Caddy, MariaDB; TeamSpeak follows `latest`).
+  # Image tags in deploy/docker-compose.yml: TeamSpeak, Caddy, MariaDB.
   - package-ecosystem: docker-compose
     directory: /deploy
     schedule:
