@@ -32,11 +32,95 @@ server:
     file-transfer: false
     query: false
 
-# Built-in groups, listed so default-groups can refer to them. No permissions are changed.
+# Built-in groups are listed so default-groups and copy-from can refer to them.
+#
+# Moderation ladder (power values; a power must be >= the target's "needed" value to act):
+#   Server Admin 75 > Moderator 50. Moderators act on anyone whose needed value is below 50
+#   (Guest, Normal, Roadie, Muted) but not on other moderators (needed 60) or admins (needed 75).
 groups:
   server:
     - name: "Guest"
       permissions: []
+    # Only "needed" values are set here, so the ladder above holds whatever the TeamSpeak defaults
+    # are. Admin powers (75) are unchanged.
+    - name: "Server Admin"
+      permissions:
+        - { name: "i_client_needed_move_power", value: 75 }
+        - { name: "i_client_needed_kick_from_channel_power", value: 75 }
+        - { name: "i_client_needed_kick_from_server_power", value: 75 }
+        - { name: "i_client_needed_ban_power", value: 75 }
+        - { name: "i_client_needed_poke_power", value: 75 }
+        - { name: "i_group_needed_member_add_power", value: 75 }
+        - { name: "i_group_needed_member_remove_power", value: 75 }
+        - { name: "i_group_needed_modify_power", value: 75 }
+    # Regular members. Moderators may add people to this group (by hand or with a privilege key)
+    # and take it away again.
+    - name: "Normal"
+      permissions:
+        - { name: "i_group_needed_member_add_power", value: 50 }
+        - { name: "i_group_needed_member_remove_power", value: 50 }
+    # Moderators: everything a Normal member has, plus invite, move, mute, poke, kick and bans of
+    # up to one day. They cannot edit the server, channels' settings, groups or permissions.
+    - name: "Moderator"
+      copy-from: "Normal"
+      permissions:
+        # Nobody below Server Admin can put people in this group, take them out, or edit it.
+        - { name: "i_group_needed_member_add_power", value: 75 }
+        - { name: "i_group_needed_member_remove_power", value: 75 }
+        - { name: "i_group_needed_modify_power", value: 75 }
+        # Moderators cannot act on each other; admins (75) can act on moderators.
+        - { name: "i_client_needed_move_power", value: 60 }
+        - { name: "i_client_needed_kick_from_channel_power", value: 60 }
+        - { name: "i_client_needed_kick_from_server_power", value: 60 }
+        - { name: "i_client_needed_ban_power", value: 60 }
+        - { name: "i_client_needed_poke_power", value: 60 }
+        # Move people between channels, and follow them into full or password-protected rooms.
+        - { name: "i_client_move_power", value: 50 }
+        - { name: "b_channel_join_permanent", value: true }
+        - { name: "b_channel_join_semi_permanent", value: true }
+        - { name: "b_channel_join_temporary", value: true }
+        - { name: "b_channel_join_ignore_password", value: true }
+        - { name: "b_channel_join_ignore_maxclients", value: true }
+        - { name: "i_channel_subscribe_power", value: 50 }
+        # Kick from a channel or from the server, and poke.
+        - { name: "i_client_kick_from_channel_power", value: 50 }
+        - { name: "i_client_kick_from_server_power", value: 50 }
+        - { name: "i_client_poke_power", value: 50 }
+        # Temporary bans only: at most one day (86400 s). They can see the ban list and lift
+        # their own bans, not other people's.
+        - { name: "i_client_ban_power", value: 50 }
+        - { name: "b_client_ban_create", value: true }
+        - { name: "i_client_ban_max_bantime", value: 86400 }
+        - { name: "b_client_ban_list", value: true }
+        - { name: "b_client_ban_delete_own", value: true }
+        # Invite: give people Normal (or Muted) and take it away, directly or with a privilege
+        # key. Groups that need more than 50 (Moderator, Server Admin) stay out of reach.
+        - { name: "i_group_member_add_power", value: 50 }
+        - { name: "i_group_member_remove_power", value: 50 }
+        - { name: "b_virtualserver_token_add", value: true }
+        - { name: "b_virtualserver_token_list", value: true }
+        - { name: "b_virtualserver_token_use", value: true }
+        - { name: "b_virtualserver_token_delete", value: true }
+        # Talk in every room except Lobby (1000), and see who is who.
+        - { name: "i_client_talk_power", value: 75 }
+        - { name: "b_client_info_view", value: true }
+        - { name: "b_channel_info_view", value: true }
+        - { name: "b_virtualserver_servergroup_list", value: true }
+        - { name: "b_virtualserver_channelgroup_list", value: true }
+        - { name: "b_virtualserver_client_list", value: true }
+    # Silence: a moderator adds someone to Muted to take away their voice and text chat on the
+    # whole server, and removes the group to give them back. Negated values win over the
+    # person's other groups (the lowest value is used); skip stops channel groups from undoing it.
+    - name: "Muted"
+      copy-from: "Guest"
+      permissions:
+        - { name: "i_group_needed_member_add_power", value: 50 }
+        - { name: "i_group_needed_member_remove_power", value: 50 }
+        - { name: "i_client_talk_power", value: -1, negated: true, skip: true }
+        - { name: "b_client_channel_textmessage_send", value: false, negated: true, skip: true }
+        - { name: "b_client_server_textmessage_send", value: false, negated: true, skip: true }
+        - { name: "i_client_private_textmessage_power", value: 0, negated: true, skip: true }
+        - { name: "i_client_poke_power", value: 0, negated: true, skip: true }
     # Roadie, the music bot (bot/). Members of any other server group lose the default Guest
     # group, so Roadie starts as a copy of Guest (to keep everything a guest can see) and adds
     # only what the bot's enabled cogs use: core, audio, avatar, playlists and voteskip.

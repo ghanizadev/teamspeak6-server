@@ -123,11 +123,21 @@ channels:
 ```yaml
 groups:
   server:
-    - name: "Moderator"
+    - name: "Helper"
       copy-from: "Normal"
       permissions:
-        - { name: "b_client_kick_from_channel", value: true }
+        - { name: "i_client_poke_power", value: 50 }
 ```
+
+**Make someone a moderator.** Put their unique ID in `clients` with the `Moderator` group (example below), or create a privilege key for it ([same steps as Server Admin](#7-become-server-admin-privilege-key), with the `Moderator` group's `sgid`). Moderators can:
+
+- Move people between rooms, and join any room (even full or with a password).
+- Kick people from a room or from the server, and poke them.
+- Ban for up to one day, see the ban list and lift their own bans.
+- Silence someone: add them to `Muted` (no voice, no text). Remove the group to undo. Moving someone to `Lobby` also silences them.
+- Invite: give people `Normal` or `Muted` (directly or with a privilege key) and take it away.
+
+They can't act on other moderators or admins, give anyone `Moderator` or `Server Admin`, or change the server, rooms, groups or permissions.
 
 **Give someone a server group.** Find their unique ID (TeamSpeak client: **Tools → Identities**, or ask Roadie `!whoami`), then:
 
