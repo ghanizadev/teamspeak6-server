@@ -27,6 +27,8 @@ chmod 600 .env
 chmod 644 tsserver.yaml server-settings.json
 # Caddy runs as uid 10001 and only reads these.
 chmod -R a+rX web
+# The applier (user node) reads the icons.
+[ -d icons ] && chmod -R a+rX icons
 set -a
 # shellcheck disable=SC1091
 . ./.env

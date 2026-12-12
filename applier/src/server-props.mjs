@@ -55,9 +55,7 @@ const DEFAULT_GROUPS = [
 ];
 
 // Fields of the server block that this phase reads but does not apply yet.
-export const DEFERRED_SERVER_FIELDS = {
-    "icon-file": "icon uploads through file transfer are not implemented yet",
-};
+export const DEFERRED_SERVER_FIELDS = {};
 
 /**
  * Returns the desired virtualserver_* properties.

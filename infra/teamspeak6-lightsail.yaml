@@ -229,6 +229,17 @@ Resources:
         PasswordLength: 40
         ExcludePunctuation: true
 
+  # serveradmin's ServerQuery password. The applier logs in with it over the SSH query, which only
+  # listens inside the TeamSpeak container, to upload icons (WebQuery refuses file transfer).
+  QueryAdminPassword:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub "${AWS::StackName}-query-admin-password"
+      Description: TeamSpeak serveradmin ServerQuery password (SSH query, used by the settings applier for icons)
+      GenerateSecretString:
+        PasswordLength: 32
+        ExcludePunctuation: true
+
   # Server password, for people who are not members yet. Generated once (letters and digits only,
   # so it fits in an invite link). To change it, edit the value in the Secrets Manager console and
   # rerun the deploy workflow; CloudFormation never overwrites it after creation.
@@ -272,6 +283,9 @@ Outputs:
 
   ServerPasswordSecretName:
     Value: !Sub "${AWS::StackName}-server-password"
+
+  QueryAdminPasswordSecretName:
+    Value: !Sub "${AWS::StackName}-query-admin-password"
 
   RoadieCookiesSecretName:
     Value: !Sub "${AWS::StackName}-roadie-youtube-cookies"

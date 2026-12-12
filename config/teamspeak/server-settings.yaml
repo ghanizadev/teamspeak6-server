@@ -12,6 +12,8 @@ server:
   # (sa-east-1); the deploy fills TS6_SERVER_PASSWORD from it and fails if it is empty. Removing this line leaves the current password on the server.
   # Members in Normal, Moderator, Server Admin and Roadie skip it (b_virtualserver_join_ignore_password).
   password-secret-ref: "env:TS6_SERVER_PASSWORD"
+  # assets/icons/server.png (64x64). The applier uploads it and sets it as the server icon.
+  icon-file: "server.png"
   codec-encryption-mode: "per-channel"
   default-groups:
     server: "Guest"
