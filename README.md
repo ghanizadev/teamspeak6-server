@@ -410,7 +410,7 @@ The rules live in the `afk` block of `config/teamspeak/server-settings.yaml`. Ea
 | `sound-muted-minutes` | Their speakers or headphones have been muted (or switched off) this long |
 | `mic-muted-minutes` | Their microphone has been muted this long. Off by default, since many people mute just to listen |
 
-With `move-back: true`, someone the mover put in AFK goes back to their old room as soon as they talk, clear away and unmute their sound. People who walk into AFK themselves stay there. Members of `exempt-server-groups` (Roadie) and people in `exempt-channels` are never moved. `message` is sent privately when someone is moved. Set `enabled: false` to switch the mover off.
+With `move-back: true`, someone the mover put in AFK goes back to their old room as soon as they talk, clear away and unmute their sound. People who walk into AFK themselves stay there. Members of `exempt-server-groups` (Roadie) and people in `exempt-channels` (Lobby, where nobody can talk, so everyone looks idle) are never moved. `message` is sent privately when someone is moved. Set `enabled: false` to switch the mover off.
 
 To change a rule, edit the file and open a PR. The deploy recreates the mover so it reads the new file. Its log: `docker compose logs afk-mover` on the host.
 

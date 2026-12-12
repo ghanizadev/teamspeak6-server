@@ -233,3 +233,6 @@ afk:
   # Bots are never moved.
   exempt-server-groups:
     - "Roadie"
+  # Nobody can talk in Lobby, so everyone there looks idle; people waiting there are left alone.
+  exempt-channels:
+    - "Lobby"
