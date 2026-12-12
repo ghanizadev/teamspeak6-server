@@ -10,5 +10,9 @@
   {
     "ParameterKey": "DataDiskSizeGb",
     "ParameterValue": "20"
+  },
+  {
+    "ParameterKey": "PublicWebServer",
+    "ParameterValue": "Enabled"
   }
 ]

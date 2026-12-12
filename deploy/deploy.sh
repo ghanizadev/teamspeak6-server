@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs on the Lightsail host as the `deploy` user, from /srv/ts6/deploy, after the workflow has
-# copied docker-compose.yml, tsserver.yaml, server-settings.json, secrets/ and .env.next.
+# copied docker-compose.yml, tsserver.yaml, server-settings.json, secrets/, web/ and .env.next.
 #
 # Compose only recreates containers whose image or settings changed, so:
 #   - settings-only changes: no container restarts; the applier runs and exits
@@ -16,7 +16,8 @@ cd "$DEPLOY_DIR"
 mkdir -p "$STATE_DIR"
 
 log() { echo "[deploy] $*"; }
-compose() { docker compose --profile tools "$@"; }
+# Includes the web server's profile when it is enabled (set below, after .env is read).
+compose() { docker compose --profile tools ${COMPOSE_PROFILES:+--profile "$COMPOSE_PROFILES"} "$@"; }
 
 [ -f .env.next ] || { log ".env.next is missing"; exit 1; }
 [ -f .env ] && cp .env "$STATE_DIR/env.previous"
@@ -24,10 +25,26 @@ mv .env.next .env
 chmod 600 .env
 # Containers run as other users (TeamSpeak uid 9987, the applier) and only read these.
 chmod 644 tsserver.yaml server-settings.json
+# Caddy runs as uid 10001 and only reads these.
+chmod -R a+rX web
 set -a
 # shellcheck disable=SC1091
 . ./.env
 set +a
+
+# The public web server (Caddy) runs only while PublicWebServer is Enabled in config/parameters.json.
+if [ "${TS6_PUBLIC_WEB:-Disabled}" = "Enabled" ]; then
+    export COMPOSE_PROFILES=web
+else
+    unset COMPOSE_PROFILES
+fi
+
+# Kill switch: with the web server disabled, remove its container (Compose leaves it running otherwise).
+stop_web_if_disabled() {
+    if [ "${TS6_PUBLIC_WEB:-Disabled}" != "Enabled" ]; then
+        docker compose --profile web rm --stop --force caddy caddy-init >/dev/null 2>&1 || true
+    fi
+}
 
 server_answers() {
     curl -fsS --max-time 5 -X POST \
@@ -54,6 +71,7 @@ docker compose up -d --wait mariadb
 
 log "Starting the server and the bot"
 docker compose up -d --remove-orphans
+stop_web_if_disabled
 
 if ! wait_for_server; then
     log "TeamSpeak did not answer after the update"
@@ -63,6 +81,7 @@ if ! wait_for_server; then
         cp "$STATE_DIR/env.previous" .env
         set -a; . ./.env; set +a
         docker compose up -d --remove-orphans
+        stop_web_if_disabled
         wait_for_server && log "Rollback is serving" || log "Rollback is not answering either"
     fi
     exit 1
@@ -87,6 +106,16 @@ else
     log "WARNING: Roadie has not joined the server. Its recent log:"
     docker compose logs --tail 40 roadie || true
     echo "::warning::Roadie did not join the TeamSpeak server; see the deploy log."
+fi
+
+if [ "${TS6_PUBLIC_WEB:-Disabled}" = "Enabled" ]; then
+    if [ "$(docker compose ps --status running --quiet caddy)" ]; then
+        log "Caddy is serving https://${TS6_ASSETS_DOMAIN}/assets/"
+    else
+        log "WARNING: Caddy is not running. Its recent log:"
+        docker compose logs --tail 40 caddy || true
+        echo "::warning::Caddy is not running; the banner images are not served. See the deploy log."
+    fi
 fi
 
 # After the bot, so a bot with a new identity has connected once and the applier can find it

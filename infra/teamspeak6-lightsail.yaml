@@ -45,8 +45,17 @@ Parameters:
     Default: ts.ghanizadev.com
     Description: DNS name that points at the server's static IP
 
+  PublicWebServer:
+    Type: String
+    Default: Enabled
+    AllowedValues: [Enabled, Disabled]
+    Description: >-
+      Opens TCP 80 and 443 for the Caddy web server that serves the banner images. Disabled is the
+      kill switch: the ports close and the deploy removes the Caddy container.
+
 Conditions:
   HasDnsRecord: !Not [!Equals [!Ref HostedZoneId, ""]]
+  WebEnabled: !Equals [!Ref PublicWebServer, Enabled]
 
 Resources:
   # All TeamSpeak, MariaDB and Roadie data. Daily snapshots are the backup.
@@ -91,6 +100,23 @@ Resources:
             FromPort: 22
             ToPort: 22
             Cidrs: [!Ref SshCidr]
+          # Caddy (banner images). Closed when PublicWebServer is Disabled.
+          - !If
+            - WebEnabled
+            - Protocol: tcp
+              FromPort: 80
+              ToPort: 80
+              Cidrs: ["0.0.0.0/0"]
+              Ipv6Cidrs: ["::/0"]
+            - !Ref AWS::NoValue
+          - !If
+            - WebEnabled
+            - Protocol: tcp
+              FromPort: 443
+              ToPort: 443
+              Cidrs: ["0.0.0.0/0"]
+              Ipv6Cidrs: ["::/0"]
+            - !Ref AWS::NoValue
       # Runs once, at first boot. It installs ts6-bootstrap as a boot-time systemd unit that
       # repeats until it finishes, because attaching the data disk can restart the instance
       # mid-script. Changing UserData later does not rerun it on the existing instance.
@@ -231,7 +257,7 @@ Outputs:
     Value: !Sub "${AWS::StackName}-host"
 
   StaticIpAddress:
-    Description: Public address of the TeamSpeak server (voice UDP 9987, files TCP 30033, SSH 22)
+    Description: Public address of the TeamSpeak server (voice UDP 9987, files TCP 30033, SSH 22, web TCP 80/443)
     Value: !GetAtt StaticIp.IpAddress
 
   ServerAddress:

@@ -1,0 +1,122 @@
+name: Security scan (CVE alarm)
+
+# Every day, scans the images the server runs for known vulnerabilities (CVEs) with Trivy.
+# A fixable HIGH or CRITICAL CVE, or any fixable CVE in the public web server (Caddy), opens or
+# updates an issue labelled `security` and fails the run, so GitHub emails the repository owner.
+# A clean scan closes that issue.
+on:
+  schedule:
+    - cron: "0 6 * * *" # 06:00 UTC daily
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "deploy/docker-compose.yml"
+      - "bot/Dockerfile"
+      - "applier/Dockerfile"
+      - ".github/workflows/security-scan.yml"
+      - ".github/scripts/cve-report.mjs"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: security-scan
+  cancel-in-progress: false
+
+env:
+  # Trivy runs from its official image, pinned by digest: a moved tag can't change what runs here
+  # (Trivy's own release tags were hijacked in March 2026, GHSA-69fq-xp46-6x23).
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  ISSUE_TITLE: "Security scan: fixable CVEs in the server images"
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Roadie and the applier are built from this repository exactly like the deploy builds them,
+      # so the scan needs no AWS access.
+      - name: Build the Roadie and applier images
+        run: |
+          docker build -q -t local/roadie bot
+          docker build -q -t local/applier -f applier/Dockerfile .
+
+      - name: Scan the images
+        run: |
+          mkdir -p reports trivy-cache
+          # Every fixed image in docker-compose.yml (not the ones filled in from .env).
+          mapfile -t images < <(grep -E '^\s+image: ' deploy/docker-compose.yml | grep -v '\${' | awk '{print $2}' | sort -u)
+          images+=(local/roadie local/applier)
+          for image in "${images[@]}"; do
+            name=$(printf '%s' "${image%%@*}" | tr '/:' '__')
+            # Public web server: every fixable CVE. Everything else: fixable HIGH and CRITICAL.
+            severity=HIGH,CRITICAL
+            case "$image" in caddy:*) severity=UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL ;; esac
+            case "$image" in local/*) ;; *) docker pull -q "$image" >/dev/null ;; esac
+            echo "Scanning $image ($severity)"
+            docker run --rm \
+              -v /var/run/docker.sock:/var/run/docker.sock:ro \
+              -v "$PWD/trivy-cache:/root/.cache/trivy" \
+              -v "$PWD/reports:/reports" \
+              "$TRIVY_IMAGE" image --quiet --image-src docker \
+                --scanners vuln --ignore-unfixed --severity "$severity" \
+                --format json --output "/reports/$name.json" "$image"
+          done
+
+      - name: Summarize
+        id: report
+        run: |
+          set +e
+          node .github/scripts/cve-report.mjs reports/*.json > summary.md
+          status=$?
+          set -e
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          case "$status" in
+            0) echo "found=false" >> "$GITHUB_OUTPUT" ;;
+            2) echo "found=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac
+
+      # Issues only from the daily or manual run, not from pull requests.
+      - name: Open or update the security issue
+        if: steps.report.outputs.found == 'true' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api "repos/$REPO/labels" -f name=security -f color=d73a4a \
+            -f description="CVE alarm from the daily security scan" >/dev/null 2>&1 || true
+          printf '\n[Scan run](%s)\n' "$RUN_URL" >> summary.md
+          number=$(gh api "repos/$REPO/issues?labels=security&state=open&per_page=100" \
+            --jq "map(select(.title == \"$ISSUE_TITLE\" and (.pull_request | not))) | .[0].number // empty")
+          if [ -n "$number" ]; then
+            gh api -X PATCH "repos/$REPO/issues/$number" -F body=@summary.md >/dev/null
+            gh api "repos/$REPO/issues/$number/comments" -f body="Still affected on $(date -u +%F). [Scan run]($RUN_URL)" >/dev/null
+            echo "Updated issue #$number"
+          else
+            gh api "repos/$REPO/issues" -f title="$ISSUE_TITLE" -F body=@summary.md -f "labels[]=security" \
+              -f "assignees[]=${{ github.repository_owner }}" >/dev/null
+            echo "Opened a new security issue"
+          fi
+
+      - name: Close the security issue when clean
+        if: steps.report.outputs.found == 'false' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          for number in $(gh api "repos/$REPO/issues?labels=security&state=open&per_page=100" \
+              --jq ".[] | select(.title == \"$ISSUE_TITLE\") | .number"); do
+            gh api "repos/$REPO/issues/$number/comments" -f body="Scan on $(date -u +%F) is clean. Closing." >/dev/null
+            gh api -X PATCH "repos/$REPO/issues/$number" -f state=closed -f state_reason=completed >/dev/null
+          done
+
+      - name: Fail when CVEs were found
+        if: steps.report.outputs.found == 'true'
+        run: |
+          echo "::error::Fixable CVEs found in the server images. See the job summary."
+          exit 1
