@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { applySettings } from "../src/apply.mjs";
-import { changedProperties, desiredServerProperties, resolveSecretRef, serverPasswordChange, UNLIMITED } from "../src/server-props.mjs";
+import { changedProperties, desiredServerProperties, passwordMark, resolveSecretRef, serverPasswordChange, UNLIMITED } from "../src/server-props.mjs";
 import { serializeSettings, validateSettings } from "../src/settings.mjs";
 import { loadSettings } from "../src/source.mjs";
 import { createServer } from "node:http";
@@ -195,6 +195,41 @@ test("server password comes from env:NAME and is sent only when it differs", () 
     assert.throws(() => resolveSecretRef("env:TS_PW", {}), /set TS_PW/);
     assert.throws(() => resolveSecretRef("env:TS_PW", { TS_PW: "" }), /set TS_PW/);
     assert.throws(() => resolveSecretRef("secret://x", env), /expected env:NAME/);
+});
+
+test("a saved mark stops the salted TeamSpeak 6 hash from looking like a new password", () => {
+    const server = { "password-secret-ref": "env:TS_PW" };
+    const env = { TS_PW: "s3cret pass$" };
+    const current = { virtualserver_password: "tFFnvlj/CMHgral720jBbv9A+kU=" };
+    assert.deepEqual(serverPasswordChange(server, current, env), { virtualserver_password: "s3cret pass$" }, "no mark: sent again");
+    const mark = passwordMark(current.virtualserver_password, "s3cret pass$");
+    assert.deepEqual(serverPasswordChange(server, current, env, mark), {});
+    assert.deepEqual(serverPasswordChange(server, current, { TS_PW: "rotated" }, mark), { virtualserver_password: "rotated" }, "a rotated secret is sent");
+    assert.deepEqual(serverPasswordChange(server, { virtualserver_password: "changed-by-hand" }, env, mark), { virtualserver_password: "s3cret pass$" }, "a password changed on the server is put back");
+    assert.deepEqual(serverPasswordChange(server, { virtualserver_password: "" }, env, passwordMark("", "s3cret pass$")), { virtualserver_password: "s3cret pass$" }, "no password on the server");
+});
+
+test("the password is sent once, then remembered in the state folder", async () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "applier-state-"));
+    const overrides = {};
+    const fake = fakeWebQuery({ info: { virtualserver_name: "Example Community Server" }, overrides });
+    // Like TeamSpeak 6: serverinfo returns a salted hash, not the password.
+    overrides.serveredit = (body) => {
+        const { virtualserver_password: password, ...rest } = body;
+        Object.assign(fake.state.info, rest);
+        if (password !== undefined) fake.state.info.virtualserver_password = createHash("sha1").update(`salt${password}`).digest("base64");
+        return [];
+    };
+    const env = { TS6_SERVER_PASSWORD: "hunter2-secret", TS6_STATE_DIR: stateDir };
+    const run = () => applySettings(repoSettings(), fake.client, { log: () => {}, env });
+    assert.ok("virtualserver_password" in (await run()));
+    const saved = readFileSync(join(stateDir, "server-password.mark"), "utf8");
+    assert.ok(!saved.includes("hunter2-secret"));
+    assert.ok(!("virtualserver_password" in (await run())), "second run leaves the password alone");
+    env.TS6_SERVER_PASSWORD = "rotated-secret";
+    assert.ok("virtualserver_password" in (await run()), "a rotated secret is sent");
+    assert.ok(!("virtualserver_password" in (await run())));
+    rmSync(stateDir, { recursive: true, force: true });
 });
 
 test("a missing password secret stops the apply before anything changes", async () => {

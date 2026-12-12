@@ -109,16 +109,28 @@ export function resolveSecretRef(ref, env = process.env) {
 }
 
 /**
+ * A mark that ties the server's password hash to the password in the secret, so the next run can
+ * tell that they still match. TeamSpeak 6 stores the password as a salted hash that differs on
+ * every server (checked on 6.0.0-beta15), so the applier cannot compare it with the secret itself.
+ */
+export function passwordMark(serverHash, password) {
+    return createHash("sha256").update(`${serverHash}\n${password}`, "utf8").digest("hex");
+}
+
+/**
  * The server password change, or {} when the file sets no password or the server already has it.
  * Removing `password-secret-ref` from the file leaves the current password in place.
- * TeamSpeak keeps only a hash (base64 of SHA-1), so the current value is compared with both forms.
+ * `mark` is the passwordMark saved after the last change (see password-state.mjs). Without it the
+ * password is sent again, which is harmless: clients stay connected.
  */
-export function serverPasswordChange(server, current, env = process.env) {
+export function serverPasswordChange(server, current, env = process.env, mark = undefined) {
     const ref = server["password-secret-ref"];
     if (ref === undefined) return {};
     const password = resolveSecretRef(ref, env);
-    const hashed = createHash("sha1").update(password, "utf8").digest("base64");
     const existing = current?.virtualserver_password;
-    if (existing === password || existing === hashed) return {};
+    if (existing === password) return {};
+    // TeamSpeak 3 kept base64(SHA-1(password)).
+    if (existing === createHash("sha1").update(password, "utf8").digest("base64")) return {};
+    if (existing && mark !== undefined && mark === passwordMark(existing, password)) return {};
     return { virtualserver_password: password };
 }

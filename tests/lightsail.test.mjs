@@ -149,3 +149,11 @@ test("the server password comes from Secrets Manager and reaches the applier and
     const roadie = compose.split("  roadie:\n")[1].split("\n\n")[0];
     assert.match(roadie, /TSBOT_SERVER_PASSWORD: \$\{TS6_SERVER_PASSWORD:-\}/);
 });
+
+test("the applier keeps its password mark in a volume the node user owns", () => {
+    const applier = compose.split("  applier:\n")[1].split("\n\n")[0];
+    assert.match(applier, /TS6_STATE_DIR: \/state/);
+    assert.match(applier, /- applier-state:\/state\n/);
+    assert.match(compose, /\n  applier-state: \{\}\n/);
+    assert.match(read("applier/Dockerfile"), /mkdir \/state && chown node:node \/state\nUSER node/);
+});

@@ -10,6 +10,8 @@ networks:
 volumes:
   # Caddy's TLS certificates. Lost with the instance, then Caddy simply requests new ones.
   caddy-data: {}
+  # The applier's memory between deploys (a mark for the server password, no secrets).
+  applier-state: {}
 
 services:
   mariadb:
@@ -116,9 +118,12 @@ services:
       # Icon files (assets/icons) that the applier uploads into TeamSpeak over the SSH query.
       TS6_ICONS_DIR: /icons
       TS6_QUERY_ADMIN_PASSWORD: ${TS6_QUERY_ADMIN_PASSWORD:-}
+      # Remembers that the server password matches the secret, so it isn't sent on every deploy.
+      TS6_STATE_DIR: /state
     volumes:
       - ./server-settings.json:/settings/server-settings.json:ro
       - ./icons:/icons:ro
+      - applier-state:/state
     logging: *logging
 
   # Public web server for the banner and host button images (assets/public in the repo), at
