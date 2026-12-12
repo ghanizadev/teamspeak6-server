@@ -12,5 +12,7 @@ RUN apk upgrade --no-cache \
     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /root/.npm
 COPY applier/src ./src
 COPY config/teamspeak/server-settings.schema.json /app/config/teamspeak/server-settings.schema.json
+# State kept between deploys (a Docker volume). A new volume copies this folder's owner.
+RUN mkdir /state && chown node:node /state
 USER node
 ENTRYPOINT ["node", "src/apply.mjs"]

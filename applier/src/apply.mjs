@@ -1,7 +1,8 @@
 import { pathToFileURL } from "node:url";
 import { validateSettings } from "./settings.mjs";
 import { loadSettings } from "./source.mjs";
-import { changedProperties, DEFERRED_SERVER_FIELDS, desiredServerProperties, resolveSecretRef, serverPasswordChange } from "./server-props.mjs";
+import { changedProperties, DEFERRED_SERVER_FIELDS, desiredServerProperties, passwordMark, resolveSecretRef, serverPasswordChange } from "./server-props.mjs";
+import { readPasswordMark, writePasswordMark } from "./password-state.mjs";
 import { applyGroups } from "./groups.mjs";
 import { applyChannels } from "./channels.mjs";
 import { applyClients } from "./clients.mjs";
@@ -51,9 +52,14 @@ export async function applySettings(settings, client, { dryRun = false, log = co
             }),
         ...icons,
     };
+    const stateDir = env.TS6_STATE_DIR;
+    const mark = await readPasswordMark(stateDir).catch((error) => {
+        log(`::warning::Could not read the saved password mark: ${error.message}`);
+        return undefined;
+    });
     const changes = {
         ...changedProperties(desired, current),
-        ...serverPasswordChange(settings.server, current, env),
+        ...serverPasswordChange(settings.server, current, env, mark),
         ...(await serverIconChange(settings.server, current, iconOptions)),
     };
     const names = Object.keys(changes);
@@ -63,6 +69,17 @@ export async function applySettings(settings, client, { dryRun = false, log = co
     } else {
         log(`${dryRun ? "Would change" : "Changing"} ${names.length} server propert${names.length === 1 ? "y" : "ies"}: ${names.join(", ")}`);
         if (!dryRun) await client.call("serveredit", changes);
+    }
+    if (!dryRun && changes.virtualserver_password !== undefined && stateDir) {
+        // Saves which server hash belongs to this password, so the next run doesn't send it again.
+        try {
+            const [after] = await client.call("serverinfo");
+            if (after?.virtualserver_password) {
+                await writePasswordMark(stateDir, passwordMark(after.virtualserver_password, changes.virtualserver_password));
+            }
+        } catch (error) {
+            log(`::warning::Could not save the password mark: ${error.message}`);
+        }
     }
 
     await applyChannels(client, settings.channels, { dryRun, log });
