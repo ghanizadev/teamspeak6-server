@@ -17,10 +17,7 @@
         "cloudformation:DeleteChangeSet",
         "cloudformation:ListChangeSets"
       ],
-      "Resource": [
-        "arn:aws:cloudformation:sa-east-1:885763623365:stack/teamspeak6-server/*",
-        "arn:aws:cloudformation:sa-east-1:885763623365:stack/teamspeak6-server-lightsail/*"
-      ]
+      "Resource": "arn:aws:cloudformation:sa-east-1:885763623365:stack/teamspeak6-server-lightsail/*"
     },
     {
       "Sid": "CloudFormationTemplate",
@@ -32,125 +29,7 @@
       "Resource": "*"
     },
     {
-      "Sid": "NetworkSecurityGroupsAndStaticIps",
-      "Effect": "Allow",
-      "Action": [
-        "ec2:Describe*",
-        "ec2:CreateSecurityGroup",
-        "ec2:DeleteSecurityGroup",
-        "ec2:AuthorizeSecurityGroupIngress",
-        "ec2:AuthorizeSecurityGroupEgress",
-        "ec2:RevokeSecurityGroupIngress",
-        "ec2:RevokeSecurityGroupEgress",
-        "ec2:AllocateAddress",
-        "ec2:ReleaseAddress",
-        "ec2:CreateNetworkInterface",
-        "ec2:DeleteNetworkInterface",
-        "ec2:CreateTags",
-        "ec2:DeleteTags"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "LoadBalancer",
-      "Effect": "Allow",
-      "Action": [
-        "elasticloadbalancing:Describe*",
-        "elasticloadbalancing:Create*",
-        "elasticloadbalancing:Delete*",
-        "elasticloadbalancing:Modify*",
-        "elasticloadbalancing:Set*",
-        "elasticloadbalancing:AddTags",
-        "elasticloadbalancing:RemoveTags"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "EfsStorage",
-      "Effect": "Allow",
-      "Action": [
-        "elasticfilesystem:Describe*",
-        "elasticfilesystem:ListTagsForResource",
-        "elasticfilesystem:Create*",
-        "elasticfilesystem:UpdateFileSystem",
-        "elasticfilesystem:ModifyMountTargetSecurityGroups",
-        "elasticfilesystem:Put*",
-        "elasticfilesystem:TagResource",
-        "elasticfilesystem:UntagResource",
-        "elasticfilesystem:DeleteMountTarget",
-        "elasticfilesystem:DeleteAccessPoint"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "EcsClusterServiceAndTasks",
-      "Effect": "Allow",
-      "Action": [
-        "ecs:CreateCluster",
-        "ecs:DeleteCluster",
-        "ecs:DescribeClusters",
-        "ecs:RegisterTaskDefinition",
-        "ecs:DeregisterTaskDefinition",
-        "ecs:DescribeTaskDefinition",
-        "ecs:CreateService",
-        "ecs:UpdateService",
-        "ecs:DeleteService",
-        "ecs:DescribeServices",
-        "ecs:ListTasks",
-        "ecs:DescribeTasks",
-        "ecs:TagResource",
-        "ecs:UntagResource",
-        "ecs:ListTagsForResource",
-        "ecs:ExecuteCommand"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "TaskRoles",
-      "Effect": "Allow",
-      "Action": [
-        "iam:CreateRole",
-        "iam:DeleteRole",
-        "iam:GetRole",
-        "iam:TagRole",
-        "iam:UntagRole",
-        "iam:UpdateAssumeRolePolicy",
-        "iam:PutRolePolicy",
-        "iam:GetRolePolicy",
-        "iam:DeleteRolePolicy",
-        "iam:ListRolePolicies",
-        "iam:ListAttachedRolePolicies"
-      ],
-      "Resource": "arn:aws:iam::885763623365:role/teamspeak6-server-*"
-    },
-    {
-      "Sid": "PassTaskRolesToEcs",
-      "Effect": "Allow",
-      "Action": "iam:PassRole",
-      "Resource": "arn:aws:iam::885763623365:role/teamspeak6-server-*",
-      "Condition": {
-        "StringEquals": {
-          "iam:PassedToService": "ecs-tasks.amazonaws.com"
-        }
-      }
-    },
-    {
-      "Sid": "ServiceLinkedRolesFirstDeployOnly",
-      "Effect": "Allow",
-      "Action": "iam:CreateServiceLinkedRole",
-      "Resource": "*",
-      "Condition": {
-        "StringEquals": {
-          "iam:AWSServiceName": [
-            "ecs.amazonaws.com",
-            "elasticloadbalancing.amazonaws.com",
-            "elasticfilesystem.amazonaws.com"
-          ]
-        }
-      }
-    },
-    {
-      "Sid": "QueryApiKeySecret",
+      "Sid": "StackSecrets",
       "Effect": "Allow",
       "Action": [
         "secretsmanager:CreateSecret",
@@ -160,49 +39,13 @@
         "secretsmanager:TagResource",
         "secretsmanager:UntagResource"
       ],
-      "Resource": "arn:aws:secretsmanager:sa-east-1:885763623365:secret:teamspeak6-server-*"
+      "Resource": "arn:aws:secretsmanager:sa-east-1:885763623365:secret:teamspeak6-server-lightsail-*"
     },
     {
       "Sid": "GenerateSecretValue",
       "Effect": "Allow",
       "Action": "secretsmanager:GetRandomPassword",
       "Resource": "*"
-    },
-    {
-      "Sid": "LogGroup",
-      "Effect": "Allow",
-      "Action": [
-        "logs:CreateLogGroup",
-        "logs:DeleteLogGroup",
-        "logs:PutRetentionPolicy",
-        "logs:DeleteRetentionPolicy",
-        "logs:TagResource",
-        "logs:UntagResource",
-        "logs:TagLogGroup",
-        "logs:ListTagsForResource"
-      ],
-      "Resource": "arn:aws:logs:sa-east-1:885763623365:log-group:/ecs/teamspeak6-server-*"
-    },
-    {
-      "Sid": "DescribeLogGroups",
-      "Effect": "Allow",
-      "Action": "logs:DescribeLogGroups",
-      "Resource": "*"
-    },
-    {
-      "Sid": "ServerSettingsBucket",
-      "Effect": "Allow",
-      "Action": "s3:ListBucket",
-      "Resource": "arn:aws:s3:::teamspeak6-server-settings-885763623365"
-    },
-    {
-      "Sid": "ServerSettingsObject",
-      "Effect": "Allow",
-      "Action": [
-        "s3:GetObject",
-        "s3:PutObject"
-      ],
-      "Resource": "arn:aws:s3:::teamspeak6-server-settings-885763623365/server-settings.json"
     },
     {
       "Sid": "EcrLogin",

@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=./tsserver.schema.json
 # Version-controlled TeamSpeak 6 server settings.
-# Runtime state and the database are stored separately on EFS at /var/tsserver.
+# Runtime state lives on the data disk (/srv/ts6/tsserver, mounted at /var/tsserver); the database is MariaDB.
 server:
   default-voice-port: 9987
   filetransfer-port: 30033

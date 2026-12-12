@@ -100,7 +100,7 @@ export function readSettingsFile(path) {
     return parse(readFileSync(path, "utf8"));
 }
 
-/** Minified JSON, the form uploaded to S3, and its SHA-256 used to skip unchanged uploads. */
+/** Minified JSON, the form copied to the host, and its SHA-256. */
 export function serializeSettings(settings) {
     const json = JSON.stringify(settings);
     return { json, sha256: createHash("sha256").update(json).digest("hex") };

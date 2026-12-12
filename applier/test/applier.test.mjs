@@ -9,8 +9,7 @@ import { parse } from "yaml";
 import { applySettings } from "../src/apply.mjs";
 import { changedProperties, desiredServerProperties, UNLIMITED } from "../src/server-props.mjs";
 import { serializeSettings, validateSettings } from "../src/settings.mjs";
-import { loadSettings, loadSettingsFromS3 } from "../src/source.mjs";
-import { GetObjectCommand } from "@aws-sdk/client-s3";
+import { loadSettings } from "../src/source.mjs";
 import { createServer } from "node:http";
 import { createWebQuery } from "../src/webquery.mjs";
 
@@ -132,22 +131,9 @@ test("the repository and example settings files are valid and serialize to stabl
     assert.match(first.sha256, /^[0-9a-f]{64}$/);
 });
 
-test("settings are read from the exact S3 version, or from a local file for dry runs", async () => {
-    const sent = [];
-    const client = {
-        send: async (command) => {
-            sent.push(command);
-            return { Body: { transformToString: async () => serializeSettings(repoSettings()).json } };
-        },
-    };
-    const env = { TS6_SETTINGS_S3_BUCKET: "bucket", TS6_SETTINGS_S3_KEY: "server-settings.json", TS6_SETTINGS_S3_VERSION: "v2" };
-    assert.deepEqual(await loadSettings(env, { client }), repoSettings());
-    assert.ok(sent[0] instanceof GetObjectCommand);
-    assert.deepEqual(sent[0].input, { Bucket: "bucket", Key: "server-settings.json", VersionId: "v2" });
-
-    await assert.rejects(loadSettingsFromS3({ bucket: "bucket", key: "k", client }), /TS6_SETTINGS_S3_VERSION/);
-    assert.deepEqual(await loadSettings({ ...env, TS6_SETTINGS_FILE: settingsPath }, { client }), repoSettings());
-    assert.equal(sent.length, 1, "a local file wins over S3");
+test("settings are read from the local file", async () => {
+    assert.deepEqual(await loadSettings({ TS6_SETTINGS_FILE: settingsPath }), repoSettings());
+    await assert.rejects(loadSettings({}), /TS6_SETTINGS_FILE is required/);
 });
 
 test("validation reports schema errors and unknown group references", () => {

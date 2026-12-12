@@ -1,4 +1,4 @@
-# Requires scripts/forward-webquery.sh to be running.
+# Requires the SSH tunnel to WebQuery (README: Administrative access).
 @host = http://127.0.0.1:10080
 @apiKey = {{$processEnv TS6_QUERY_API_KEY}}
 

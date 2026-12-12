@@ -1,5 +1,5 @@
-# TS6 Roadie music bot (https://github.com/knkwebservices/ts6-roadie), run as a sidecar
-# next to the TeamSpeak 6 server in the same ECS task.
+# TS6 Roadie music bot (https://github.com/knkwebservices/ts6-roadie), run next to the
+# TeamSpeak 6 server on the Lightsail host (deploy/docker-compose.yml).
 
 FROM node:22-bookworm-slim AS build
 ARG ROADIE_VERSION=v0.27.0

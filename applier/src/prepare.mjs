@@ -1,6 +1,5 @@
-// Validates server-settings.yaml and writes it as minified JSON for upload to S3.
-// Prints the SHA-256 of the JSON, which the workflow stores as object metadata so an
-// unchanged file is not uploaded again (a new S3 version would restart the task).
+// Validates server-settings.yaml and writes it as minified JSON, the file the deploy
+// copies to the host for the applier. Prints the SHA-256 of the JSON.
 // Usage: node applier/src/prepare.mjs config/teamspeak/server-settings.yaml server-settings.json
 import { writeFileSync } from "node:fs";
 import { readSettingsFile, serializeSettings, validateSettings } from "./settings.mjs";
