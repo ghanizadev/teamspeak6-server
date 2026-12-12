@@ -51,18 +51,8 @@ jobs:
           node --test tests/*.test.mjs
 
       # Fails the build if the settings file is invalid.
-      # Also fails if the file asks for a server password and the TS6_SERVER_PASSWORD secret is empty.
       - name: Validate server settings
-        env:
-          TS6_SERVER_PASSWORD: ${{ secrets.TS6_SERVER_PASSWORD }}
-        run: |
-          case "$TS6_SERVER_PASSWORD" in
-            *"'"*|*$'\n'*|*$'\r'*)
-              echo "::error::TS6_SERVER_PASSWORD must not contain single quotes or line breaks."
-              exit 1
-              ;;
-          esac
-          node applier/src/prepare.mjs --check-secrets config/teamspeak/server-settings.yaml deploy/server-settings.json
+        run: node applier/src/prepare.mjs config/teamspeak/server-settings.yaml deploy/server-settings.json
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -140,8 +130,6 @@ jobs:
 
       - name: Read stack outputs and secrets
         id: stack
-        env:
-          TS6_SERVER_PASSWORD: ${{ secrets.TS6_SERVER_PASSWORD }}
         run: |
           output() {
             aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
@@ -153,6 +141,18 @@ jobs:
           DB_PASSWORD="$(secret "$(output DatabasePasswordSecretName)")"
           echo "::add-mask::$QUERY_KEY"
           echo "::add-mask::$DB_PASSWORD"
+          # Server password (Secrets Manager). Checked before anything reaches the host: it must be
+          # set while the settings file uses password-secret-ref, and fit in a single-quoted .env value.
+          TS6_SERVER_PASSWORD="$(secret "$(output ServerPasswordSecretName)")"
+          echo "::add-mask::$TS6_SERVER_PASSWORD"
+          case "$TS6_SERVER_PASSWORD" in
+            *"'"*|*$'\n'*|*$'\r'*)
+              echo "::error::The server password secret must not contain single quotes or line breaks."
+              exit 1
+              ;;
+          esac
+          TS6_SERVER_PASSWORD="$TS6_SERVER_PASSWORD" node applier/src/prepare.mjs --check-secrets \
+            config/teamspeak/server-settings.yaml deploy/server-settings.json >/dev/null
           echo "host=$HOST" >> "$GITHUB_OUTPUT"
           mkdir -p deploy/secrets
           umask 077

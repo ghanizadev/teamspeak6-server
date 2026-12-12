@@ -8,8 +8,8 @@ server:
   name: "Ghaniza LAN BR"
   welcome-message: "Welcome to Ghaniza LAN BR! This message is managed from server-settings.yaml."
   max-clients: 32
-  # Server password. The value is the GitHub secret TS6_SERVER_PASSWORD (Prod environment); the
-  # deploy fails if it is empty. Removing this line leaves the current password on the server.
+  # Server password. The value lives in the Secrets Manager secret teamspeak6-server-lightsail-server-password
+  # (sa-east-1); the deploy fills TS6_SERVER_PASSWORD from it and fails if it is empty. Removing this line leaves the current password on the server.
   # Members in Normal, Moderator, Server Admin and Roadie skip it (b_virtualserver_join_ignore_password).
   password-secret-ref: "env:TS6_SERVER_PASSWORD"
   codec-encryption-mode: "per-channel"

@@ -41,6 +41,7 @@ The CloudFormation stack `teamspeak6-server-lightsail` (`infra/teamspeak6-lights
 | DNS record | `ts.ghanizadev.com` → static IP (Route 53) |
 | Secret: WebQuery API key | `teamspeak6-server-lightsail-query-admin-api-key` |
 | Secret: MariaDB password | `teamspeak6-server-lightsail-mariadb-password` |
+| Secret: server password | `teamspeak6-server-lightsail-server-password` |
 | Secret: YouTube cookies | `teamspeak6-server-lightsail-roadie-youtube-cookies` |
 
 All data lives on the data disk:
@@ -150,14 +151,14 @@ clients:
 
 The person must have connected to the server once. Until then, the applier skips them.
 
-**Set or change the server password.** The password is the GitHub secret `TS6_SERVER_PASSWORD` in the repository's `Prod` environment (**Settings → Environments → Prod → Environment secrets**). The settings file only points at it:
+**Set or change the server password.** The password is the Secrets Manager secret `teamspeak6-server-lightsail-server-password` (region `sa-east-1`). The stack creates it with 24 random letters and digits. To see it: **AWS console → Secrets Manager → teamspeak6-server-lightsail-server-password → Retrieve secret value**. The settings file only points at it:
 
 ```yaml
 server:
   password-secret-ref: "env:TS6_SERVER_PASSWORD"
 ```
 
-To change the password, update the secret and run the deploy workflow (**Actions → Deploy → Run workflow**). People already connected stay connected. Roadie gets the same password automatically. The deploy fails if the secret is empty or contains a single quote or a line break. Removing the line from the file leaves the current password on the server.
+To change the password, **Edit** the secret value in the console (CloudFormation never overwrites it) and run the deploy workflow (**Actions → Deploy → Run workflow**). Letters and digits keep it safe in an invite link. People already connected stay connected. Roadie gets the same password automatically. The deploy fails if the secret is empty or contains a single quote or a line break. Removing the line from the file leaves the current password on the server.
 
 Members of `Normal`, `Moderator`, `Server Admin` and `Roadie` never need the password (`b_virtualserver_join_ignore_password`). Only people still in `Guest` type it.
 
@@ -349,7 +350,7 @@ What the applier does today:
 
 | Section | Behavior |
 | --- | --- |
-| `server` | Sets the listed properties. `password-secret-ref: "env:NAME"` sets the server password from environment variable `NAME` (the deploy fills `TS6_SERVER_PASSWORD` from the GitHub secret). `icon-file` is not applied yet |
+| `server` | Sets the listed properties. `password-secret-ref: "env:NAME"` sets the server password from environment variable `NAME` (the deploy fills `TS6_SERVER_PASSWORD` from Secrets Manager). `icon-file` is not applied yet |
 | `groups` | Matched by name. Missing groups are created (as a copy of `copy-from`, if given). Listed permissions are added or updated. Unlisted permissions are kept. `grant` is not applied yet |
 | `channels` | The file owns the list. Missing channels are created, changed ones edited, order follows the file. **Permanent and semi-permanent channels not in the file are deleted.** Temporary channels are left alone. An empty list changes nothing. Exactly one channel must be `default: true`. Channel `permissions`, `password-secret-ref` and `icon-file` are not applied yet |
 | `clients` | Matched by unique ID. Added to the listed server groups, never removed. `nickname` and `channel-groups` are not applied yet |
@@ -455,7 +456,6 @@ Only needed for a new AWS account or a rebuilt environment.
 4. **Deploy.** Run the workflow. A new instance takes a few minutes to install Docker and mount the disk; the workflow waits for it.
 5. **Admin.** Get a Server Admin key ([step 7](#7-become-server-admin-privilege-key)).
 6. **Cookies.** Add the YouTube cookies ([YouTube cookies](#youtube-cookies)).
-7. **Server password.** Add the secret `TS6_SERVER_PASSWORD` to the `Prod` environment ([details](#common-changes-by-example)). The deploy fails without it while `password-secret-ref` is in the settings file.
 
 ## Lifecycle: create, update, delete
 

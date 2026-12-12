@@ -20,7 +20,7 @@ if [ -n "${TSBOT_SERVER_ADDRESS:-}" ]; then
   echo "[roadie-startup] Server address set to $TSBOT_SERVER_ADDRESS"
 fi
 
-# TSBOT_SERVER_PASSWORD (the GitHub secret TS6_SERVER_PASSWORD) is the server password. It goes
+# TSBOT_SERVER_PASSWORD (from the Secrets Manager server password) is the server password. It goes
 # into the copied config only, never into bot/config.json or the image.
 if [ -n "${TSBOT_SERVER_PASSWORD:-}" ]; then
   node -e '

@@ -97,7 +97,7 @@ export function changedProperties(desired, current) {
 
 /**
  * Resolves a secret reference. Only `env:NAME` exists: the value of environment variable NAME,
- * which the deploy fills from a GitHub secret. Throws when the variable is unset or empty, so a
+ * which the deploy fills from Secrets Manager. Throws when the variable is unset or empty, so a
  * missing secret fails the deploy instead of silently leaving the server open.
  */
 export function resolveSecretRef(ref, env = process.env) {
@@ -105,7 +105,7 @@ export function resolveSecretRef(ref, env = process.env) {
     if (!match) throw new Error(`Unsupported secret reference "${ref}" (expected env:NAME)`);
     const value = env[match[1]];
     if (value === undefined || value === "") {
-        throw new Error(`Secret reference ${ref} is empty: set ${match[1]} (a GitHub secret in the Prod environment)`);
+        throw new Error(`Secret reference ${ref} is empty: set ${match[1]} (the deploy reads it from Secrets Manager)`);
     }
     return value;
 }
