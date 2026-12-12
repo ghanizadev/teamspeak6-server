@@ -43,6 +43,13 @@ test("Caddy is locked down", () => {
     assert.doesNotMatch(caddyfile, /browse/);
 });
 
+test("caddy-init can rerun once Caddy owns its certificate folders", () => {
+    // Without DAC_READ_SEARCH, root can't walk Caddy's 0700 folders and every deploy after the first fails.
+    const init = compose.split("\n  caddy-init:\n")[1];
+    assert.match(init, /cap_add: \[CHOWN, DAC_READ_SEARCH\]/);
+    assert.match(init, /network_mode: none/);
+});
+
 test("the deploy ships a fresh copy of the public images", () => {
     assert.match(workflow, /cp -R assets\/public deploy\/web\/public/);
     assert.match(workflow, /rm -rf \/srv\/ts6\/deploy\/web\/public && tar xzf/);

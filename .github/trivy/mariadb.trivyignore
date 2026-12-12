@@ -1,0 +1,7 @@
+# Reviewed CVE exceptions for the mariadb image. Each line ends with exp:<date>: after that date the
+# CVE raises the alarm again, so it gets a new review.
+
+# Go crypto/tls session resumption, in the Go stdlib of `gosu`, which the image only runs at startup
+# to drop root. gosu makes no TLS connections, so it can't be reached. Only an upstream rebuild
+# removes it. Accepted by Jean on 2026-12-12.
+CVE-2025-68121 exp:2027-03-12

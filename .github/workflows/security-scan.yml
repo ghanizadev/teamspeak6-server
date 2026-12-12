@@ -1,8 +1,9 @@
 name: Security scan (CVE alarm)
 
 # Every day, scans the images the server runs for known vulnerabilities (CVEs) with Trivy.
-# A fixable CVE opens or updates an issue labelled `security` and fails the run, so GitHub emails
-# the repository owner. A clean scan closes that issue. What counts:
+# A fixable CVE opens or updates an issue labelled `security`, assigned to the repository owner, so
+# GitHub emails them. The run itself stays green: the alarm is informational and never blocks a merge
+# or a deploy. A clean scan closes that issue. What counts:
 #   - our own images (Roadie, applier), which we can fix: HIGH and CRITICAL
 #   - third-party images (TeamSpeak, Caddy, MariaDB), fixed only by their maintainers: CRITICAL
 on:
@@ -58,11 +59,16 @@ jobs:
             case "$image" in local/*) severity=HIGH,CRITICAL ;; esac
             case "$image" in local/*) ;; *) docker pull -q "$image" >/dev/null ;; esac
             echo "Scanning $image ($severity)"
+            # Reviewed exceptions for this image, each with an expiry date (see .github/trivy/README.md).
+            ignore=$(printf '%s' "${image%%[:@]*}" | tr '/' '_').trivyignore
+            ignore_args=()
+            [ -f ".github/trivy/$ignore" ] && ignore_args=(--ignorefile "/trivy/$ignore")
             docker run --rm \
               -v /var/run/docker.sock:/var/run/docker.sock:ro \
               -v "$PWD/trivy-cache:/root/.cache/trivy" \
               -v "$PWD/reports:/reports" \
-              "$TRIVY_IMAGE" image --quiet --image-src docker \
+              -v "$PWD/.github/trivy:/trivy:ro" \
+              "$TRIVY_IMAGE" image --quiet --image-src docker "${ignore_args[@]}" \
                 --scanners vuln --ignore-unfixed --severity "$severity" \
                 --format json --output "/reports/$name.json" "$image"
           done
@@ -139,8 +145,8 @@ jobs:
             echo "Opened an issue"
           fi
 
-      - name: Fail when CVEs were found
+      # Informational: findings never fail the run, so they never block a merge or a deploy.
+      # The issue (assigned to the owner, so GitHub emails it) is the alarm.
+      - name: Flag CVEs as a warning
         if: steps.report.outputs.found == 'true'
-        run: |
-          echo "::error::Fixable CVEs found in the server images. See the job summary."
-          exit 1
+        run: echo "::warning::Fixable CVEs found in the server images. See the job summary and the security issue."
