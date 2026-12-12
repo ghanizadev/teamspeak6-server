@@ -73,6 +73,7 @@ jobs:
           node .github/scripts/cve-report.mjs reports/*.json > summary.md
           status=$?
           set -e
+          cat summary.md
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
           case "$status" in
             0) echo "found=false" >> "$GITHUB_OUTPUT" ;;
