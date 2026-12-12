@@ -1,58 +1,148 @@
-# TeamSpeak 6 server on Lightsail
+# TeamSpeak 6 server
 
-One Amazon Lightsail instance in São Paulo (`sa-east-1`) runs the whole server with Docker Compose:
+A TeamSpeak 6 server for Ghaniza LAN BR, hosted in Brazil on one Amazon Lightsail instance in São Paulo (`sa-east-1`). Everything is code: the infrastructure, the server settings, the music bot and the deploy. A push to `master` deploys it.
+
+Connect with `ts.ghanizadev.com` (voice UDP 9987, file transfer TCP 30033).
+
+## Contents
+
+1. [What runs where](#what-runs-where)
+2. [Repository layout](#repository-layout)
+3. [How a deploy works](#how-a-deploy-works)
+4. [Common changes, by example](#common-changes-by-example)
+5. [Administrative access, step by step](#administrative-access-step-by-step)
+6. [Server settings file](#server-settings-file)
+7. [Music bot (Roadie)](#music-bot-roadie)
+8. [Maintenance](#maintenance)
+9. [Backups and recovery](#backups-and-recovery)
+10. [First-time setup](#first-time-setup)
+11. [Lifecycle: create, update, delete](#lifecycle-create-update-delete)
+12. [Known issues and lessons learned](#known-issues-and-lessons-learned)
+
+## What runs where
+
+One Lightsail instance (Ubuntu 24.04, 2 GB RAM, bundle `small_3_1`) runs four containers with Docker Compose:
 
 | Container | What it does |
 | --- | --- |
-| `teamspeak` | TeamSpeak 6 server. Voice on UDP 9987, file transfers on TCP 30033 |
+| `teamspeak` | The TeamSpeak 6 server (`teamspeaksystems/teamspeak6-server:latest`) |
 | `mariadb` | The server's database (MariaDB 11.4) |
-| `roadie` | TS6 Roadie music bot, connects as a normal voice client |
-| `applier` | Applies `server-settings.yaml` through WebQuery, runs once per deploy and exits |
+| `roadie` | The music bot. Joins the server as a normal client |
+| `applier` | Applies `server-settings.yaml` through WebQuery. Runs once per deploy, then exits |
 
-`infra/teamspeak6-lightsail.yaml` (stack `teamspeak6-server-lightsail`) creates the instance, a separate data disk mounted at `/srv/ts6` with daily snapshots, a static IP, the firewall (UDP 9987, TCP 30033, TCP 22 only), an optional Route 53 `A` record such as `ts.ghanizadev.com`, and the Secrets Manager secrets. `deploy/` holds the Compose file and the scripts that run on the host.
+The CloudFormation stack `teamspeak6-server-lightsail` (`infra/teamspeak6-lightsail.yaml`) creates:
 
-Expected cost is about $12/month for the 2 GB instance plus about $2 for the 20 GB disk and its snapshots, $1.20 for three secrets, and $0.50 for the hosted zone.
+| Resource | Name |
+| --- | --- |
+| Instance | `teamspeak6-server-lightsail-host` |
+| Data disk (20 GB, mounted at `/srv/ts6`, daily snapshots) | `teamspeak6-server-lightsail-data` |
+| Static IP | `teamspeak6-server-lightsail-ip` |
+| Firewall | UDP 9987, TCP 30033, TCP 22. Nothing else is open |
+| DNS record | `ts.ghanizadev.com` → static IP (Route 53) |
+| Secret: WebQuery API key | `teamspeak6-server-lightsail-query-admin-api-key` |
+| Secret: MariaDB password | `teamspeak6-server-lightsail-mariadb-password` |
+| Secret: YouTube cookies | `teamspeak6-server-lightsail-roadie-youtube-cookies` |
+
+All data lives on the data disk:
+
+| Path on the host | Contents |
+| --- | --- |
+| `/srv/ts6/mariadb` | Database |
+| `/srv/ts6/tsserver` | TeamSpeak files (uploads, logs) |
+| `/srv/ts6/roadie` | Bot identity, playlists, state |
+| `/srv/ts6/deploy` | Compose file, scripts, `.env` (written by each deploy) |
+
+WebQuery (the HTTP admin API) listens on port 10080, published on the host's `127.0.0.1` only. It is never reachable from the internet. You reach it over SSH.
+
+## Repository layout
+
+| Path | What it is |
+| --- | --- |
+| `.github/workflows/deploy.yml` | The deploy pipeline |
+| `infra/teamspeak6-lightsail.yaml` | CloudFormation stack |
+| `infra/teamspeak6-deploy-policy.json` | IAM policy for the deploy user |
+| `config/parameters.json` | Stack parameters (zone, bundle, disk size) |
+| `config/teamspeak/tsserver.yaml` | TeamSpeak process settings (ports) |
+| `config/teamspeak/server-settings.yaml` | Server name, groups, channels, clients |
+| `config/teamspeak/*.schema.json` | Schemas for the two YAML files |
+| `deploy/docker-compose.yml` | The containers |
+| `deploy/deploy.sh` | Runs on the host on every deploy |
+| `applier/` | The settings applier (Node.js) |
+| `bot/` | Roadie image (`Dockerfile`, `config.json`, `entrypoint.sh`) |
+| `api/*.http` | Ready-made WebQuery requests for the VS Code REST Client |
+| `tests/` | Checks on the template, Compose file and workflow |
 
 ## How a deploy works
 
-Every push to `master` that touches the server's files runs `.github/workflows/deploy.yml`:
+Any push to `master` that touches `infra/`, `config/`, `deploy/`, `bot/`, `applier/` or the workflow runs **Deploy TeamSpeak 6 to Lightsail**. You can also run it by hand: **Actions → Deploy TeamSpeak 6 to Lightsail → Run workflow**.
 
-1. Tests run and `server-settings.yaml` is validated and converted to `deploy/server-settings.json`.
-2. The Roadie and applier images are rebuilt and pushed to ECR only when their folders changed.
-3. The CloudFormation stack is deployed (usually no change).
-4. The workflow reads the secrets, writes `deploy/.env.next`, logs the host in to ECR, copies `deploy/` to `/srv/ts6/deploy` over SSH and runs `deploy/deploy.sh` there.
+The workflow:
 
-`deploy.sh` pulls the images and runs `docker compose up -d`. Compose only recreates containers whose image or settings changed, so:
+1. Runs the tests and validates `server-settings.yaml`, converting it to `deploy/server-settings.json`. An invalid file stops the deploy here.
+2. Builds the Roadie and applier images and pushes them to ECR (`teamspeak6-server-roadie`, `teamspeak6-server-settings-applier`). The tag is the git hash of the folder, so an image is only rebuilt when its folder changed.
+3. Deploys the CloudFormation stack (usually "no changes").
+4. Reads the secrets, writes `deploy/.env.next`, copies `deploy/` to `/srv/ts6/deploy` over SSH and runs `deploy.sh`.
 
-| What changed | Effect |
+`deploy.sh` pulls the images, starts MariaDB, runs `docker compose up -d`, waits for WebQuery to answer, checks that Roadie joined and then runs the applier. Compose only recreates containers whose image or settings changed:
+
+| You changed | What restarts |
 | --- | --- |
-| `server-settings.yaml` | No restart. The applier runs and exits |
-| `bot/` | Only the bot restarts |
-| The TeamSpeak image (`latest` is pulled on every deploy) or `tsserver.yaml` | The server restarts, about 10–20 s; clients reconnect |
-| `infra/` | CloudFormation updates the instance; most changes don't restart it |
+| `server-settings.yaml` | Nothing. The applier runs and exits |
+| `bot/` or the cookies secret | Only the bot |
+| `tsserver.yaml`, or a new TeamSpeak image was pulled | The server, for 10 to 20 seconds. Clients reconnect on their own |
+| `infra/` | CloudFormation updates the resources. Most changes don't restart the instance |
 
-If the server doesn't answer WebQuery within two minutes after an update, `deploy.sh` restores the previous `.env` (image tags and secrets), starts that again and fails the job. To control TeamSpeak upgrades, pin a version tag in `deploy/docker-compose.yml`.
+**Rollback.** If TeamSpeak doesn't answer WebQuery within two minutes, `deploy.sh` puts back the previous `.env` (image tags and secrets), starts that again and fails the job.
 
-## One-time setup
+**Upgrades.** The TeamSpeak image is `latest`, pulled on every deploy. To control upgrades, pin a tag in `deploy/docker-compose.yml`, for example `teamspeaksystems/teamspeak6-server:v6.0.0-beta15` (check the tag exists on Docker Hub first).
 
-1. **Deploy key.** Create an SSH key pair for the workflow, for example `ssh-keygen -t ed25519 -f ts6-deploy -C ts6-deploy -N ""`. In the repository's `Prod` environment, add the private key as the secret `LIGHTSAIL_SSH_PRIVATE_KEY` and the public key (the one line in `ts6-deploy.pub`) as the variable `LIGHTSAIL_DEPLOY_PUBLIC_KEY`. Keep the private key out of the repository.
-2. **Domain.** Create a Route 53 public hosted zone for `ghanizadev.com` and point the domain's name servers at it at your registrar. Add its ID as the variable `ROUTE53_HOSTED_ZONE_ID`, and optionally `TS_DOMAIN_NAME` (default `ts.ghanizadev.com`). Without a hosted zone ID the stack skips the record and you connect by IP.
-3. **IAM.** Apply `infra/teamspeak6-deploy-policy.json` to the deployment IAM user. It allows the Lightsail stack, its Route 53 record, its secrets and the two ECR image repositories, nothing else.
-4. **Bundle names.** The template defaults to bundle `small_3_1` and blueprint `ubuntu_24_04`. Check they exist in São Paulo with `aws lightsail get-bundles --region sa-east-1` and `aws lightsail get-blueprints --region sa-east-1`, and change `config/parameters.json` if not.
+## Common changes, by example
 
-## Server configuration
+Edit, commit, push to `master`. The deploy does the rest. Check the result in the workflow log.
 
-`config/teamspeak/tsserver.yaml` controls TeamSpeak process settings such as ports. It is mounted read-only into the container. The database settings are passed as environment variables in `deploy/docker-compose.yml`; don't add a `database` section to the file.
+**Rename the server.** In `config/teamspeak/server-settings.yaml`:
 
-`config/teamspeak/server-settings.yaml` holds the declarative virtual-server settings: server details, groups and permissions, channels, clients, moderation, and assets. It is validated by `server-settings.schema.json` next to it, a curated subset of TeamSpeak 6 API-backed settings rather than a complete catalog of every editable property. `tsserver.yaml` has its own `tsserver.schema.json`. Each deploy copies the validated settings to the host, and the `applier` container applies them through WebQuery on the TeamSpeak container's loopback address and logs what it changed.
+```yaml
+server:
+  name: "Ghaniza LAN BR"
+  welcome-message: "Bem-vindo!"
+```
 
-The applier only creates and updates values, with one exception: channels. Values in the file replace changes made in the TeamSpeak client on the next deployment. Currently the `server` block (except `password-secret-ref` and `icon-file`), `groups`, `channels` and the `server-groups` of `clients` are applied. Groups are matched by name among regular groups (type 1); a missing group is created, and its listed permissions and `sort-order` (`i_group_sort_id`) are added or updated. A group with `copy-from` is created as a copy of that group, permissions included, before its own permissions are set; this matters for bot groups, because a client in any server group loses the default `Guest` group and everything it allows. Permissions a group already has but the file does not list are kept, and `grant` is not applied yet.
+**Add a channel.** Add it to `channels`. The list is in display order:
 
-The file owns the channel list. Channels are matched by name under the same parent, created when missing, edited when their properties differ, and placed in file order (or by `sort-order`). Every permanent or semi-permanent channel the file does not list is deleted on deploy, and anyone inside moves to the default channel; temporary channels users create are left alone. Renaming a channel in the file creates a new channel and deletes the old one. Exactly one channel must be `default: true` and permanent. An empty `channels` list leaves the server's channels untouched. Channel `permissions`, `password-secret-ref` and `icon-file` are not applied yet. Clients are matched by unique ID and added to the listed server groups, never removed; an identity that has not connected to the server yet is skipped until a later deploy. A client's `nickname` and `channel-groups`, and `moderation`, are validated but not applied yet.
+```yaml
+channels:
+  - name: "Jogo 3"
+    type: "permanent"
+```
 
-TeamSpeak's built-in groups are named `Guest`, `Normal`, `Server Admin`, `Channel Admin` and so on. A name in the file that does not match one exactly creates a new group.
+**Delete or rename a channel.** Remove it from the list (or change its name). The deploy deletes every permanent channel not in the file and moves anyone inside to the default channel. A rename creates a new channel and deletes the old one.
 
-To check the file locally:
+**Create a group with permissions.**
+
+```yaml
+groups:
+  server:
+    - name: "Moderator"
+      copy-from: "Normal"
+      permissions:
+        - { name: "b_client_kick_from_channel", value: true }
+```
+
+**Give someone a server group.** Find their unique ID (TeamSpeak client: **Tools → Identities**, or ask Roadie `!whoami`), then:
+
+```yaml
+clients:
+  - identity: "dkSZSqD4XYuZIDWI/CikwQpsRIsH2i1uevOwmNZn2s4="
+    server-groups:
+      - "Moderator"
+```
+
+The person must have connected to the server once. Until then, the applier skips them.
+
+**Preview without changing anything.** Run the applier in dry-run mode on the host (see [step 5](#5-run-commands-on-the-host)).
+
+**Check the file locally before pushing:**
 
 ```sh
 npm ci --prefix applier
@@ -61,66 +151,309 @@ node --test tests/*.test.mjs
 node applier/src/prepare.mjs config/teamspeak/server-settings.yaml /tmp/server-settings.json
 ```
 
-## Administrative access
+**Change a TeamSpeak port.** Edit `config/teamspeak/tsserver.yaml`. If you change 9987 or 30033, also change the Lightsail firewall in `infra/teamspeak6-lightsail.yaml` and the port mapping in `deploy/docker-compose.yml`.
 
-SSH in as `deploy` with the deploy key: `ssh -i ts6-deploy deploy@ts.ghanizadev.com`. From `/srv/ts6/deploy`:
+## Administrative access, step by step
+
+There are two levels of access:
+
+- **SSH** to the host: containers, logs, files.
+- **WebQuery** (TeamSpeak's HTTP query API): everything the TeamSpeak admin can do, such as privilege keys, server edits and kicks.
+
+The examples use the AWS CLI with the deploy IAM user (the `default` profile on Jean's PC) and region `sa-east-1`.
+
+### 1. Find the server address
 
 ```sh
-docker compose ps
-docker compose logs -f teamspeak
+aws cloudformation describe-stacks --stack-name teamspeak6-server-lightsail \
+  --region sa-east-1 --query "Stacks[0].Outputs" --output table
+```
+
+`StaticIpAddress` is the IP; `ServerAddress` is `ts.ghanizadev.com`. Both work for SSH.
+
+### 2. Get an SSH key
+
+Pick one:
+
+- **Deploy key (recommended).** The private half of the key in the GitHub secret `LIGHTSAIL_SSH_PRIVATE_KEY`, saved as `~/.ssh/ts6-deploy` (on Windows `C:\Users\<you>\.ssh\ts6-deploy`). It logs in as user `deploy`, who can run Docker. If you lost it, make a new pair and follow [Replace the deploy key](#replace-the-deploy-key).
+- **Lightsail console.** Lightsail → Instances → `teamspeak6-server-lightsail-host` → **Connect using SSH**. A browser terminal opens as `ubuntu`. Switch to the deploy user with `sudo -iu deploy`. No key needed.
+
+Password logins are turned off on the host.
+
+### 3. Connect with SSH
+
+```sh
+ssh -i ~/.ssh/ts6-deploy deploy@ts.ghanizadev.com
+```
+
+To shorten this, add to `~/.ssh/config`:
+
+```
+Host ts6
+  HostName ts.ghanizadev.com
+  User deploy
+  IdentityFile ~/.ssh/ts6-deploy
+```
+
+Then `ssh ts6` is enough. Windows 10 and 11 have `ssh` built in; the same commands work in PowerShell.
+
+### 4. Look around
+
+```sh
+cd /srv/ts6/deploy
+docker compose ps                       # what is running
+docker compose logs -f teamspeak        # server log (Ctrl+C to stop)
+docker compose logs --tail 50 roadie    # bot log
+docker compose restart roadie           # restart one container
+```
+
+### 5. Run commands on the host
+
+The API key is in `/srv/ts6/deploy/.env`, readable by `deploy`. On the host, load it and call WebQuery directly:
+
+```sh
+cd /srv/ts6/deploy
+export TS6_QUERY_API_KEY=$(grep '^TS6_QUERY_API_KEY=' .env | cut -d= -f2-)
+
+curl -s -X POST http://127.0.0.1:10080/1/serverinfo \
+  -H "content-type: application/json" -H "x-api-key: $TS6_QUERY_API_KEY" -d '{}'
+```
+
+A good answer has `"status":{"code":0,...}` and the data in `body`. The `1` in the URL is the virtual server ID.
+
+Preview what the settings applier would change, without changing anything:
+
+```sh
 docker compose --profile tools run --rm applier --dry-run
 ```
 
-WebQuery listens on the host's `127.0.0.1:10080` only. To use it from your machine, open a tunnel and keep it running:
+### 6. Or open WebQuery on your own PC
+
+Open a tunnel and leave the window open:
 
 ```sh
-ssh -i ts6-deploy -N -L 10080:127.0.0.1:10080 deploy@ts.ghanizadev.com
+ssh -i ~/.ssh/ts6-deploy -N -L 10080:127.0.0.1:10080 deploy@ts.ghanizadev.com
 ```
 
-Read the API key from Secrets Manager (`secretsmanager:GetSecretValue`):
+In a second terminal, get the API key from Secrets Manager:
 
 ```sh
-aws secretsmanager get-secret-value \
+export TS6_QUERY_API_KEY=$(aws secretsmanager get-secret-value --region sa-east-1 \
   --secret-id teamspeak6-server-lightsail-query-admin-api-key \
-  --query SecretString --output text --no-cli-pager
+  --query SecretString --output text --no-cli-pager)
+
+curl -s -X POST http://127.0.0.1:10080/1/serverinfo \
+  -H "content-type: application/json" -H "x-api-key: $TS6_QUERY_API_KEY" -d '{}'
 ```
 
-Send a `POST` to `http://127.0.0.1:10080/1/serveredit`, with `content-type: application/json`, the secret as the `x-api-key` header, and a JSON body such as `{"virtualserver_name":"My Server"}`. A successful response has a status code of `0`.
+The same in PowerShell:
 
-To create a server-group privilege key, send a `POST` to `http://127.0.0.1:10080/1/privilegekeyadd` with the same headers and a body like:
+```powershell
+$env:TS6_QUERY_API_KEY = aws secretsmanager get-secret-value --region sa-east-1 `
+  --secret-id teamspeak6-server-lightsail-query-admin-api-key `
+  --query SecretString --output text --no-cli-pager
 
-```json
-{
-  "tokentype": 0,
-  "tokenid1": 6,
-  "tokenid2": 0,
-  "tokendescription": "Invite key"
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:10080/1/serverinfo `
+  -ContentType application/json -Headers @{ "x-api-key" = $env:TS6_QUERY_API_KEY } -Body '{}'
+```
+
+With the tunnel open and `TS6_QUERY_API_KEY` set, the requests in `api/*.http` work from VS Code (REST Client extension). Restart VS Code after setting the variable so it sees it.
+
+You can also run the applier from your PC through the tunnel:
+
+```sh
+npm ci --prefix applier
+TS6_SETTINGS_FILE=config/teamspeak/server-settings.yaml \
+TSSERVER_QUERY_ADMIN_API_KEY=$TS6_QUERY_API_KEY \
+node applier/src/apply.mjs --dry-run
+```
+
+Leave out `--dry-run` to apply for real.
+
+### 7. Become Server Admin (privilege key)
+
+Every WebQuery request is a `POST` to `http://127.0.0.1:10080/1/<command>` with the two headers above and a JSON body. To save typing, define a small helper once per session (on the host, or on your PC with the tunnel open). `Q <command> '<json>'` sends the request; the body defaults to `{}`:
+
+```sh
+Q() {
+  local body=${2:-'{}'}
+  curl -s -X POST "http://127.0.0.1:10080/1/$1" \
+    -H "content-type: application/json" -H "x-api-key: $TS6_QUERY_API_KEY" -d "$body"
+  echo
 }
 ```
 
-Replace `tokenid1` with the ID of the server group to grant. On success, the response includes the generated token. Keep it private.
+1. Find the group's ID. Look for `"name":"Server Admin"` with `"type":"1"` and note its `sgid`:
 
-## Backups and recovery
+   ```sh
+   Q servergrouplist
+   ```
 
-The data disk (`/srv/ts6`: MariaDB, TeamSpeak files, bot data) has daily automatic snapshots at 07:00 UTC, Lightsail keeps the last 7. If the instance is lost, create a disk from the latest snapshot, attach it to a new instance (or redeploy the stack with that disk), and move the static IP to it. The disk is retained if the stack is deleted.
+2. Create a key for that group (`tokenid1` is the `sgid`, `tokentype` 0 means server group):
 
-## Music bot (TS6 Roadie)
+   ```sh
+   Q privilegekeyadd '{"tokentype":0,"tokenid1":6,"tokenid2":0,"tokendescription":"Admin key for Jean"}'
+   ```
 
-The `roadie` container runs [TS6 Roadie](https://github.com/knkwebservices/ts6-roadie). It shares the TeamSpeak container's network and connects to `127.0.0.1:9987`, so it needs no query access. Don't point it at a bare hostname such as `teamspeak`: its TeamSpeak library first looks a dotless name up as a myTeamSpeak server nickname. Each deploy checks that the bot joined and prints its log if it didn't.
+   The key is in the `token` field of the answer.
 
-- `bot/Dockerfile` builds the image (Roadie version and yt-dlp version are build arguments). `bot/config.json` is baked into the image.
-- The deploy workflow builds and pushes the image to the ECR repository `teamspeak6-server-roadie`, tagged with the git hash of the `bot/` folder, so it is rebuilt only when something in `bot/` changes.
-- The container restarts on its own if it crashes; the server keeps running.
-- Bot data (`identity.json`, playlists, state) is stored in `/srv/ts6/roadie`. Keep `identity.json`: it is the bot's TeamSpeak account.
+3. In the TeamSpeak client, connect to the server and use **Permissions → Use Privilege Key**. Paste the key. Each key works once.
 
-After the bot joins, give it a server group with `i_channel_join_power`, `i_client_talk_power` and `i_channel_subscribe_power`. Add your TeamSpeak unique ID (send `!whoami` to the bot) to `admins` in `bot/config.json`.
+Keep keys private. To give someone a group without a key, use `clients` in `server-settings.yaml` instead.
+
+On a brand-new database, TeamSpeak also prints a Server Admin key in its first log. You can find it with `docker compose logs teamspeak | grep -i token`.
+
+### 8. Other useful WebQuery commands
+
+```sh
+Q serveredit '{"virtualserver_name":"Ghaniza LAN BR"}'   # one-off edit (the next deploy reapplies the file)
+Q clientlist                                             # who is online
+Q channellist                                            # channels
+```
+
+Changes made by hand or in the TeamSpeak client to anything the settings file covers are overwritten on the next deploy.
+
+## Server settings file
+
+`config/teamspeak/server-settings.yaml` is the source of truth for the virtual server. The schema next to it (`server-settings.schema.json`) validates it, and VS Code shows errors while you type. `applier/test/fixtures/example-settings.yaml` shows every field.
+
+What the applier does today:
+
+| Section | Behavior |
+| --- | --- |
+| `server` | Sets the listed properties. `password-secret-ref` and `icon-file` are not applied yet |
+| `groups` | Matched by name. Missing groups are created (as a copy of `copy-from`, if given). Listed permissions are added or updated. Unlisted permissions are kept. `grant` is not applied yet |
+| `channels` | The file owns the list. Missing channels are created, changed ones edited, order follows the file. **Permanent and semi-permanent channels not in the file are deleted.** Temporary channels are left alone. An empty list changes nothing. Exactly one channel must be `default: true`. Channel `permissions`, `password-secret-ref` and `icon-file` are not applied yet |
+| `clients` | Matched by unique ID. Added to the listed server groups, never removed. `nickname` and `channel-groups` are not applied yet |
+| `moderation` | Validated, not applied yet |
+
+Rules to remember:
+
+- Built-in group names must match exactly: `Guest`, `Normal`, `Server Admin`, `Channel Admin`. A different spelling creates a new group.
+- A client in any server group loses the default `Guest` group. That is why bot groups start with `copy-from: "Guest"`.
+- `Lobby` has `needed-talk-power: 1000`, so nobody speaks there; text chat still works.
+- Keep passwords and keys out of this file. It is public in the repository.
+
+`config/teamspeak/tsserver.yaml` holds the TeamSpeak process settings (ports). The database settings come from environment variables in `deploy/docker-compose.yml`; don't add a `database` section to the file.
+
+## Music bot (Roadie)
+
+The `roadie` container runs [TS6 Roadie](https://github.com/knkwebservices/ts6-roadie). It shares the `teamspeak` container's network and connects to `127.0.0.1:9987`. It starts in `Conversa 1` and joins whichever channel calls it.
+
+| What | Where |
+| --- | --- |
+| Roadie and yt-dlp versions | Build arguments in `bot/Dockerfile` (`ROADIE_VERSION`, `YTDLP_VERSION`) |
+| Bot settings (nickname, home channel, admins, cogs) | `bot/config.json`, baked into the image |
+| Identity, playlists, state | `/srv/ts6/roadie` on the data disk |
+| Permissions | The `Roadie` group in `server-settings.yaml` |
+
+**Update Roadie.** Change `ROADIE_VERSION` in `bot/Dockerfile` and push. Only the bot restarts.
+
+**Add yourself as bot admin.** Send `!whoami` to the bot, put the ID in `admins` in `bot/config.json` and push.
+
+**Keep `identity.json`.** It is the bot's TeamSpeak account. If it is lost, the bot gets a new unique ID; the deploy log prints it (`Roadie identity UID: ...`) so you can update `clients` in `server-settings.yaml`.
 
 ### YouTube cookies
 
-YouTube often blocks downloads from cloud addresses ("Sign in to confirm you're not a bot"). Radio streams are not affected. The bot passes a cookies file to yt-dlp, taken from the Secrets Manager secret `teamspeak6-server-lightsail-roadie-youtube-cookies`. Use a throwaway Google account, never a personal one, and never commit the cookies.
+YouTube often blocks downloads from cloud addresses ("Sign in to confirm you're not a bot"). Radio streams are not affected. The bot uses a cookies file from the secret `teamspeak6-server-lightsail-roadie-youtube-cookies`. Use a throwaway Google account, never a personal one, and never commit the cookies.
 
-1. Export the cookies as described in the [yt-dlp FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp): sign in to YouTube in a private window, open `https://www.youtube.com/robots.txt` in the same tab, export with the "Get cookies.txt LOCALLY" extension, then close the private window without signing out.
-2. In the Secrets Manager console, open the secret, choose **Retrieve secret value → Edit → Plaintext**, replace the value with the whole file and save.
-3. Rerun the deploy workflow (Actions → Deploy TeamSpeak 6 to Lightsail → Run workflow). Only the bot restarts.
+1. Sign in to YouTube in a private window, open `https://www.youtube.com/robots.txt` in the same tab, export the cookies with the "Get cookies.txt LOCALLY" extension, then close the window without signing out ([yt-dlp FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp)).
+2. Save the file in the secret, either in the console (**Secrets Manager → the secret → Retrieve secret value → Edit → Plaintext**) or with:
 
-The startup script converts Windows line endings. While the secret holds the placeholder `none`, the bot runs without cookies.
+   ```sh
+   aws secretsmanager put-secret-value --region sa-east-1 \
+     --secret-id teamspeak6-server-lightsail-roadie-youtube-cookies \
+     --secret-string file://cookies.txt
+   ```
+
+3. Run the deploy workflow by hand. Only the bot restarts.
+
+Windows line endings are fixed on startup. While the secret holds `none`, the bot runs without cookies.
+
+## Maintenance
+
+**Check health.** `docker compose ps` on the host (all `Up`, MariaDB `healthy`). The `serverinfo` call in [step 5](#5-run-commands-on-the-host) must return `code 0`.
+
+**Read logs.** `docker compose logs --tail 100 <container>`. Logs are rotated (3 files of 10 MB per container). Host setup logs are in `/var/log/ts6-bootstrap.log`.
+
+**Restart.** `docker compose restart teamspeak` (clients reconnect), or `docker compose restart roadie`. Don't run `docker compose down`: the deploy is the normal way to bring things up, and it also runs the applier.
+
+**Disk space.** `df -h /srv/ts6` and `docker system df`. Each deploy removes unused images.
+
+**OS updates.** Ubuntu installs security updates on its own (`unattended-upgrades`). To reboot: `sudo reboot` from the Lightsail console as `ubuntu`. All containers start again on their own.
+
+**Change instance size or disk size.** Edit `config/parameters.json` (`BundleId`, `DataDiskSizeGb`) and push. List what São Paulo offers with `aws lightsail get-bundles --region sa-east-1`. Changing the bundle may replace the instance; the data disk and static IP stay.
+
+**Don't change the MariaDB password secret.** MariaDB sets the password only when the database is first created, so a new secret value would lock TeamSpeak out.
+
+### Replace the deploy key
+
+1. Make a new pair: `ssh-keygen -t ed25519 -f ts6-deploy -C ts6-deploy -N ""`.
+2. In GitHub (**Settings → Environments → Prod**), replace the secret `LIGHTSAIL_SSH_PRIVATE_KEY` with the content of `ts6-deploy` and the variable `LIGHTSAIL_DEPLOY_PUBLIC_KEY` with the line in `ts6-deploy.pub`.
+3. The host only reads the key on first boot, so also install it there. Connect with the Lightsail console and run `sudo tee /home/deploy/.ssh/authorized_keys`, paste the public key line, press Enter, then Ctrl+D.
+
+## Backups and recovery
+
+The data disk (database, TeamSpeak files, bot data) is snapshotted every day at 07:00 UTC. Lightsail keeps the last 7. The disk is kept even if the stack is deleted.
+
+**List snapshots:**
+
+```sh
+aws lightsail get-auto-snapshots --region sa-east-1 \
+  --resource-name teamspeak6-server-lightsail-data
+```
+
+**Restore** (for example, after a bad change or a lost instance):
+
+1. Create a disk from a snapshot:
+
+   ```sh
+   aws lightsail create-disk-from-snapshot --region sa-east-1 \
+     --disk-name ts6-restore --availability-zone sa-east-1a --size-in-gbs 20 \
+     --source-disk-name teamspeak6-server-lightsail-data --restore-date 2026-12-11
+   ```
+
+2. In the Lightsail console, stop the instance, then under **Instances → Storage** detach the current data disk and attach `ts6-restore`.
+3. Start the instance. The disk is found by its label `ts6-data` and mounted at `/srv/ts6`.
+4. Run the deploy workflow.
+
+## First-time setup
+
+Only needed for a new AWS account or a rebuilt environment.
+
+1. **Deploy key.** `ssh-keygen -t ed25519 -f ts6-deploy -C ts6-deploy -N ""`. In the repository's `Prod` environment add the secret `LIGHTSAIL_SSH_PRIVATE_KEY` (content of `ts6-deploy`) and the variable `LIGHTSAIL_DEPLOY_PUBLIC_KEY` (the line in `ts6-deploy.pub`). Keep the private key out of the repository.
+2. **AWS access.** Create an IAM user, attach `infra/teamspeak6-deploy-policy.json` as its policy, and add its keys as secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, plus the variable `AWS_REGION` = `sa-east-1`.
+3. **Domain.** Create a Route 53 hosted zone for `ghanizadev.com` and point the registrar's name servers at it. Add its ID as the variable `ROUTE53_HOSTED_ZONE_ID`. `TS_DOMAIN_NAME` is optional (default `ts.ghanizadev.com`). Without a zone ID, there is no DNS record and you connect by IP.
+4. **Deploy.** Run the workflow. A new instance takes a few minutes to install Docker and mount the disk; the workflow waits for it.
+5. **Admin.** Get a Server Admin key ([step 7](#7-become-server-admin-privilege-key)).
+6. **Cookies.** Add the YouTube cookies ([YouTube cookies](#youtube-cookies)).
+
+## Lifecycle: create, update, delete
+
+| Action | How |
+| --- | --- |
+| Create | [First-time setup](#first-time-setup) |
+| Update | Push to `master`. See [How a deploy works](#how-a-deploy-works) |
+| Redeploy without changes | **Actions → Deploy TeamSpeak 6 to Lightsail → Run workflow** |
+| Stop the server | On the host: `docker compose stop` (the next deploy starts it again) |
+| Delete | `aws cloudformation delete-stack --region sa-east-1 --stack-name teamspeak6-server-lightsail`. Deleting needs an admin profile; the deploy policy doesn't allow it. The data disk stays; delete it separately when sure. ECR repositories are not part of the stack |
+
+To delete the kept data disk, its snapshot add-on must go too:
+
+```sh
+aws lightsail delete-disk --region sa-east-1 \
+  --disk-name teamspeak6-server-lightsail-data --force-delete-add-ons
+```
+
+## Known issues and lessons learned
+
+- **Roadie is re-added to its group on every deploy.** The applier doesn't see the existing membership. It is harmless.
+- **Lightsail in São Paulo only has `*_3_1` bundles.** `small_3_1` is the 2 GB plan. Older bundle names fail.
+- **UserData runs once.** Changing the host setup script in the template doesn't rerun it on an existing instance.
+- **Files TeamSpeak reads must be readable by uid 9987.** A `tsserver.yaml` with mode 600 made the server fail with "config parse failed: bad file".
+- **The MariaDB SQL path must be absolute** (`/opt/tsserver/sql/create_mariadb/`).
+- **Roadie must connect to `127.0.0.1:9987`.** Its TeamSpeak library treats a dotless host name such as `teamspeak` as a myTeamSpeak nickname.
+- **`fetch()` can't call port 10080.** It is on the browser blocked-port list, so the applier uses `node:http`.
+- **WebQuery answers are strings.** Even numbers come back as `"6"`, inside `body`.
+- **The IAM managed-policy size limit is 6,144 characters.** Keep `infra/teamspeak6-deploy-policy.json` short.
+- **Hosting must stay in Brazil.** The server and all its resources stay in `sa-east-1`.
