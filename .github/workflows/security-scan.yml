@@ -1,9 +1,10 @@
 name: Security scan (CVE alarm)
 
 # Every day, scans the images the server runs for known vulnerabilities (CVEs) with Trivy.
-# A fixable HIGH or CRITICAL CVE, or any fixable CVE in the public web server (Caddy), opens or
-# updates an issue labelled `security` and fails the run, so GitHub emails the repository owner.
-# A clean scan closes that issue.
+# A fixable CVE opens or updates an issue labelled `security` and fails the run, so GitHub emails
+# the repository owner. A clean scan closes that issue. What counts:
+#   - our own images (Roadie, applier), which we can fix: HIGH and CRITICAL
+#   - third-party images (TeamSpeak, Caddy, MariaDB), fixed only by their maintainers: CRITICAL
 on:
   schedule:
     - cron: "0 6 * * *" # 06:00 UTC daily
@@ -52,9 +53,9 @@ jobs:
           images+=(local/roadie local/applier)
           for image in "${images[@]}"; do
             name=$(printf '%s' "${image%%@*}" | tr '/:' '__')
-            # Public web server: every fixable CVE. Everything else: fixable HIGH and CRITICAL.
-            severity=HIGH,CRITICAL
-            case "$image" in caddy:*) severity=UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL ;; esac
+            # Our own images: fixable HIGH and CRITICAL. Third-party images: fixable CRITICAL only.
+            severity=CRITICAL
+            case "$image" in local/*) severity=HIGH,CRITICAL ;; esac
             case "$image" in local/*) ;; *) docker pull -q "$image" >/dev/null ;; esac
             echo "Scanning $image ($severity)"
             docker run --rm \
