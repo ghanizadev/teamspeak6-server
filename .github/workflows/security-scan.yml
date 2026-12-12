@@ -58,11 +58,15 @@ jobs:
             case "$image" in local/*) severity=HIGH,CRITICAL ;; esac
             case "$image" in local/*) ;; *) docker pull -q "$image" >/dev/null ;; esac
             echo "Scanning $image ($severity)"
+            # Reviewed exceptions for this image, each with an expiry date (see .github/trivy/README.md).
+            ignore=.github/trivy/$(printf '%s' "${image%%[:@]*}" | tr '/' '_').trivyignore
+            [ -f "$ignore" ] || ignore=/dev/null
             docker run --rm \
               -v /var/run/docker.sock:/var/run/docker.sock:ro \
               -v "$PWD/trivy-cache:/root/.cache/trivy" \
               -v "$PWD/reports:/reports" \
-              "$TRIVY_IMAGE" image --quiet --image-src docker \
+              -v "$PWD/$ignore:/ignore:ro" \
+              "$TRIVY_IMAGE" image --quiet --image-src docker --ignorefile /ignore \
                 --scanners vuln --ignore-unfixed --severity "$severity" \
                 --format json --output "/reports/$name.json" "$image"
           done
