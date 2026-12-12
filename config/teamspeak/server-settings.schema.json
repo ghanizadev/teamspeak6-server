@@ -20,7 +20,8 @@
       "description": "Client identities resolved to TeamSpeak client database IDs before group assignment or edits.",
       "items": { "$ref": "#/$defs/client" }
     },
-    "moderation": { "$ref": "#/$defs/moderation" }
+    "moderation": { "$ref": "#/$defs/moderation" },
+    "afk": { "$ref": "#/$defs/afk" }
   },
   "$defs": {
     "server": {
@@ -222,6 +223,25 @@
             }
           }
         }
+      }
+    },
+    "afk": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "AFK mover (afk-mover container). Moves idle, away or muted clients into the AFK channel through WebQuery, so it never appears as a client. A rule set to 0 is off.",
+      "required": ["enabled", "channel"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "channel": { "type": "string", "minLength": 1, "description": "Name of the AFK channel. It must be listed under channels." },
+        "idle-minutes": { "type": "number", "minimum": 0, "description": "Move after this long without talking or typing." },
+        "away-minutes": { "type": "number", "minimum": 0, "description": "Move after the away status has been on this long." },
+        "sound-muted-minutes": { "type": "number", "minimum": 0, "description": "Move after the speakers or headphones have been muted (or switched off) this long." },
+        "mic-muted-minutes": { "type": "number", "minimum": 0, "description": "Move after the microphone has been muted (or switched off) this long. Many people mute the microphone to listen, so 0 (off) is usual." },
+        "move-back": { "type": "boolean", "description": "Move clients back to the channel they came from once they return." },
+        "message": { "type": "string", "maxLength": 1024, "description": "Private message sent to a client when it is moved to AFK." },
+        "check-seconds": { "type": "integer", "minimum": 5, "maximum": 600, "description": "How often the mover checks the server." },
+        "exempt-server-groups": { "type": "array", "items": { "type": "string" }, "uniqueItems": true, "description": "Members of these server groups are never moved (bots)." },
+        "exempt-channels": { "type": "array", "items": { "type": "string" }, "uniqueItems": true, "description": "Clients in these channels are never moved." }
       }
     },
     "moderation": {

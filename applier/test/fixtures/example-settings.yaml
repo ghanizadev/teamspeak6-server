@@ -127,3 +127,17 @@ moderation:
     - identity: "example-banned-client-id"
       reason: "Example entry; replace or remove before use."
       duration-seconds: 0
+
+afk:
+  enabled: true
+  channel: "Staff Room"
+  idle-minutes: 30
+  away-minutes: 10
+  sound-muted-minutes: 15
+  mic-muted-minutes: 0
+  move-back: true
+  message: "You were moved to AFK."
+  check-seconds: 30
+  exempt-server-groups:
+    - "Administrators"
+  exempt-channels: []

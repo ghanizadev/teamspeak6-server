@@ -92,6 +92,19 @@ function checkReferences(settings) {
             if (!channelNames.has(entry.channel)) problems.push(`/clients/${index} names unknown channel "${entry.channel}"`);
         }
     });
+
+    const afk = settings.afk;
+    if (afk) {
+        if (!channelNames.has(afk.channel)) problems.push(`/afk/channel names unknown channel "${afk.channel}"`);
+        for (const name of afk["exempt-channels"] ?? []) {
+            if (!channelNames.has(name)) problems.push(`/afk/exempt-channels names unknown channel "${name}"`);
+        }
+        for (const name of afk["exempt-server-groups"] ?? []) {
+            if (!serverGroups.has(name)) problems.push(`/afk/exempt-server-groups names unknown server group "${name}"`);
+        }
+        const defaultChannel = defaultChannels[0]?.name;
+        if (afk.channel === defaultChannel) problems.push(`/afk/channel must not be the default channel`);
+    }
     return problems;
 }
 

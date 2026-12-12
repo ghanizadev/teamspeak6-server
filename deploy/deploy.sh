@@ -125,5 +125,10 @@ fi
 log "Applying server settings"
 compose run --rm applier
 
+# The AFK mover reads the settings file; recreate it so it sees the copy this deploy wrote (and
+# the AFK channel the applier may have just created). It holds no state worth keeping.
+log "Restarting the AFK mover"
+docker compose up -d --no-deps --force-recreate afk-mover
+
 docker image prune -f >/dev/null
 log "Done"
