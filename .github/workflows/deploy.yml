@@ -13,6 +13,7 @@ on:
       - "deploy/**"
       - "bot/**"
       - "applier/**"
+      - "assets/public/**"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
@@ -130,6 +131,8 @@ jobs:
 
       - name: Read stack outputs and secrets
         id: stack
+        env:
+          RECORD_NAME: ${{ vars.TS_DOMAIN_NAME }}
         run: |
           output() {
             aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
@@ -169,6 +172,9 @@ jobs:
             echo "TS6_SERVER_PASSWORD='${TS6_SERVER_PASSWORD}'"
             # Compose recreates the bot only when its settings change, so a new cookies value has to show up in them.
             echo "ROADIE_COOKIES_SHA=$(sha256sum deploy/secrets/youtube-cookies.txt | cut -c1-16)"
+            # Public web server (Caddy) for the banner images: kill switch and domain.
+            echo "TS6_PUBLIC_WEB=$(jq -r '(.[] | select(.ParameterKey == "PublicWebServer") | .ParameterValue) // "Enabled"' config/parameters.json)"
+            echo "TS6_ASSETS_DOMAIN=${RECORD_NAME:-ts.ghanizadev.com}"
           } > deploy/.env.next
           cp config/teamspeak/tsserver.yaml deploy/tsserver.yaml
           # umask 077 above would make it 600; TeamSpeak runs as uid 9987 and must read it.
@@ -206,5 +212,8 @@ jobs:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
         run: |
           aws ecr get-login-password | ssh ts6 docker login --username AWS --password-stdin "$REGISTRY"
-          tar czf - -C deploy . | ssh ts6 'tar xzf - -C /srv/ts6/deploy'
+          # Public images: a fresh copy each time, so files deleted from the repo disappear too.
+          rm -rf deploy/web/public
+          cp -R assets/public deploy/web/public
+          tar czf - -C deploy . | ssh ts6 'rm -rf /srv/ts6/deploy/web/public && tar xzf - -C /srv/ts6/deploy'
           ssh ts6 /srv/ts6/deploy/deploy.sh

@@ -3,6 +3,14 @@
 # Lightsail data disk under /srv/ts6.
 name: ts6
 
+networks:
+  # Caddy's own network. It shares nothing with TeamSpeak, MariaDB or the bot.
+  web: {}
+
+volumes:
+  # Caddy's TLS certificates. Lost with the instance, then Caddy simply requests new ones.
+  caddy-data: {}
+
 services:
   mariadb:
     image: mariadb:11.4
@@ -32,8 +40,9 @@ services:
         max-file: "3"
 
   teamspeak:
-    # Pin a version tag here to control upgrades; every deploy pulls this tag again.
-    image: teamspeaksystems/teamspeak6-server:latest
+    # Pinned by version and digest. Dependabot opens a PR for a new version, and the daily security
+    # scan opens an issue when `latest` moves past this pin (for example, from a beta to 6.0.0).
+    image: teamspeaksystems/teamspeak6-server:6.0.0-beta15@sha256:2014c2c6798e71c05ba8bcd500e39f337b7da851df1e411d67054bc198518064
     restart: unless-stopped
     depends_on:
       mariadb:
@@ -99,4 +108,55 @@ services:
       TS6_SERVER_PASSWORD: ${TS6_SERVER_PASSWORD:-}
     volumes:
       - ./server-settings.json:/settings/server-settings.json:ro
+    logging: *logging
+
+  # Public web server for the banner and host button images (assets/public in the repo), at
+  # https://<TS6_ASSETS_DOMAIN>/assets/. It is reachable from the internet, so it is locked down:
+  # pinned image, read-only, not root, no Linux capabilities, own network, no secrets, and only the
+  # image folder mounted read-only. Kill switch: set PublicWebServer to Disabled in
+  # config/parameters.json; the deploy then removes this container and closes ports 80 and 443.
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    profiles: ["web"]
+    restart: unless-stopped
+    depends_on:
+      caddy-init:
+        condition: service_completed_successfully
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 100
+    networks: [web]
+    # Caddy listens on unprivileged ports, so it needs no capability to bind 80 and 443.
+    ports:
+      - "80:8080/tcp"
+      - "443:8443/tcp"
+    environment:
+      TS6_ASSETS_DOMAIN: ${TS6_ASSETS_DOMAIN:-ts.ghanizadev.com}
+    volumes:
+      - ./web/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./web:/srv/web:ro
+      - caddy-data:/data
+    tmpfs:
+      - /config:uid=10001,gid=10001,mode=0700,size=1m
+      - /tmp:uid=10001,gid=10001,mode=0700,size=8m
+    logging: *logging
+
+  # One-shot: gives Caddy's certificate volume to Caddy's user. Docker creates volumes owned by root.
+  caddy-init:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    profiles: ["web"]
+    restart: "no"
+    user: "0:0"
+    entrypoint: ["chown", "-R", "10001:10001", "/data"]
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    volumes:
+      - caddy-data:/data
     logging: *logging

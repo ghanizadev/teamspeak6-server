@@ -1,0 +1,36 @@
+# Opens PRs for new versions of the images and packages the server runs. Security updates
+# (PRs for published advisories) are switched on in Settings > Code security.
+version: 2
+updates:
+  # Image tags in deploy/docker-compose.yml: TeamSpeak, Caddy, MariaDB.
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule:
+      interval: weekly
+    ignore:
+      # Stay on the MariaDB 11.4 LTS line; only patch releases.
+      - dependency-name: mariadb
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    labels: [dependencies, security]
+
+  - package-ecosystem: docker
+    directories: [/bot, /applier]
+    schedule:
+      interval: weekly
+    ignore:
+      # Node major versions are upgraded on purpose, not by a bot.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+    labels: [dependencies]
+
+  - package-ecosystem: npm
+    directory: /applier
+    schedule:
+      interval: weekly
+    labels: [dependencies]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    labels: [dependencies]

@@ -8,9 +8,45 @@ const compose = read("deploy/docker-compose.yml");
 const deployScript = read("deploy/deploy.sh");
 const workflow = read(".github/workflows/deploy.yml");
 
-test("the host only exposes voice, file transfer and SSH", () => {
+test("the host only exposes voice, file transfer, SSH and the web server", () => {
     const ports = [...template.matchAll(/- Protocol: (\w+)\n\s+FromPort: (\d+)/g)].map((m) => `${m[1]}/${m[2]}`);
-    assert.deepEqual(ports, ["udp/9987", "tcp/30033", "tcp/22"]);
+    assert.deepEqual(ports, ["udp/9987", "tcp/30033", "tcp/22", "tcp/80", "tcp/443"]);
+});
+
+test("ports 80 and 443 close when the web server kill switch is off", () => {
+    assert.match(template, /WebEnabled: !Equals \[!Ref PublicWebServer, Enabled\]/);
+    const web = [...template.matchAll(/- !If\n\s+- WebEnabled\n\s+- Protocol: tcp\n\s+FromPort: (\d+)[\s\S]*?- !Ref AWS::NoValue/g)].map((m) => m[1]);
+    assert.deepEqual(web, ["80", "443"]);
+    const parameters = JSON.parse(read("config/parameters.json"));
+    assert.ok(parameters.some((p) => p.ParameterKey === "PublicWebServer"), "PublicWebServer must be in config/parameters.json");
+    assert.match(workflow, /TS6_PUBLIC_WEB=\$\(jq -r .*PublicWebServer/);
+    assert.match(deployScript, /docker compose --profile web rm --stop --force caddy caddy-init/);
+});
+
+test("Caddy is locked down", () => {
+    const caddy = compose.split("  caddy:\n")[1].split("\n\n")[0];
+    assert.match(caddy, /image: caddy:\d+\.\d+\.\d+-alpine@sha256:[0-9a-f]{64}/);
+    assert.match(caddy, /profiles: \["web"\]/);
+    assert.match(caddy, /user: "10001:10001"/);
+    assert.match(caddy, /read_only: true/);
+    assert.match(caddy, /cap_drop: \[ALL\]/);
+    assert.doesNotMatch(caddy, /cap_add/);
+    assert.match(caddy, /no-new-privileges:true/);
+    assert.match(caddy, /networks: \[web\]/);
+    assert.doesNotMatch(caddy, /network_mode|secrets|TS6_QUERY|PASSWORD/);
+    // Only the Caddyfile and the public images, read-only, plus its certificate volume.
+    const mounts = [...caddy.split("    volumes:\n")[1].split("    tmpfs:")[0].matchAll(/^      - (\S+)$/gm)].map((m) => m[1]);
+    assert.deepEqual(mounts, ["./web/Caddyfile:/etc/caddy/Caddyfile:ro", "./web:/srv/web:ro", "caddy-data:/data"]);
+    const caddyfile = read("deploy/web/Caddyfile");
+    assert.match(caddyfile, /admin off/);
+    assert.match(caddyfile, /root \* \/srv\/web\/public/);
+    assert.doesNotMatch(caddyfile, /browse/);
+});
+
+test("the deploy ships a fresh copy of the public images", () => {
+    assert.match(workflow, /cp -R assets\/public deploy\/web\/public/);
+    assert.match(workflow, /rm -rf \/srv\/ts6\/deploy\/web\/public && tar xzf/);
+    assert.match(workflow, /"assets\/public\/\*\*"/);
 });
 
 test("data lives on a retained disk with daily snapshots", () => {
@@ -23,6 +59,13 @@ test("the DNS record is optional and points at the static IP", () => {
     assert.match(template, /HasDnsRecord: !Not \[!Equals \[!Ref HostedZoneId, ""\]\]/);
     assert.match(template, /DnsRecord:\n\s+Type: AWS::Route53::RecordSet\n\s+Condition: HasDnsRecord/);
     assert.match(template, /- !GetAtt StaticIp\.IpAddress/);
+});
+
+test("every third-party image is pinned by version and digest", () => {
+    for (const name of ["teamspeaksystems/teamspeak6-server", "caddy"]) {
+        assert.match(compose, new RegExp(`image: ${name}:[0-9][^@\\s]*@sha256:[0-9a-f]{64}`), name);
+    }
+    assert.doesNotMatch(compose, /:latest/);
 });
 
 test("WebQuery is published on host loopback only", () => {

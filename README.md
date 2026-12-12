@@ -2,7 +2,7 @@
 
 A TeamSpeak 6 server for Ghaniza LAN BR, hosted in Brazil on one Amazon Lightsail instance in São Paulo (`sa-east-1`). Everything is code: the infrastructure, the server settings, the music bot and the deploy. A push to `master` deploys it.
 
-Connect with `ts.ghanizadev.com` (voice UDP 9987, file transfer TCP 30033).
+Connect with `ts.ghanizadev.com` (voice UDP 9987, file transfer TCP 30033). Banner images are served at `https://ts.ghanizadev.com/assets/`.
 
 ## Contents
 
@@ -13,22 +13,24 @@ Connect with `ts.ghanizadev.com` (voice UDP 9987, file transfer TCP 30033).
 5. [Administrative access, step by step](#administrative-access-step-by-step)
 6. [Server settings file](#server-settings-file)
 7. [Music bot (Roadie)](#music-bot-roadie)
-8. [Maintenance](#maintenance)
-9. [Backups and recovery](#backups-and-recovery)
-10. [First-time setup](#first-time-setup)
-11. [Lifecycle: create, update, delete](#lifecycle-create-update-delete)
-12. [Known issues and lessons learned](#known-issues-and-lessons-learned)
+8. [Public web server and CVE alarm](#public-web-server-and-cve-alarm)
+9. [Maintenance](#maintenance)
+10. [Backups and recovery](#backups-and-recovery)
+11. [First-time setup](#first-time-setup)
+12. [Lifecycle: create, update, delete](#lifecycle-create-update-delete)
+13. [Known issues and lessons learned](#known-issues-and-lessons-learned)
 
 ## What runs where
 
-One Lightsail instance (Ubuntu 24.04, 2 GB RAM, bundle `small_3_1`) runs four containers with Docker Compose:
+One Lightsail instance (Ubuntu 24.04, 2 GB RAM, bundle `small_3_1`) runs five containers with Docker Compose:
 
 | Container | What it does |
 | --- | --- |
-| `teamspeak` | The TeamSpeak 6 server (`teamspeaksystems/teamspeak6-server:latest`) |
+| `teamspeak` | The TeamSpeak 6 server (`teamspeaksystems/teamspeak6-server`, pinned version) |
 | `mariadb` | The server's database (MariaDB 11.4) |
 | `roadie` | The music bot. Joins the server as a normal client |
 | `applier` | Applies `server-settings.yaml` through WebQuery. Runs once per deploy, then exits |
+| `caddy` | Public web server for the banner images in `assets/public`. Locked down, see [Public web server and CVE alarm](#public-web-server-and-cve-alarm) |
 
 The CloudFormation stack `teamspeak6-server-lightsail` (`infra/teamspeak6-lightsail.yaml`) creates:
 
@@ -37,7 +39,7 @@ The CloudFormation stack `teamspeak6-server-lightsail` (`infra/teamspeak6-lights
 | Instance | `teamspeak6-server-lightsail-host` |
 | Data disk (20 GB, mounted at `/srv/ts6`, daily snapshots) | `teamspeak6-server-lightsail-data` |
 | Static IP | `teamspeak6-server-lightsail-ip` |
-| Firewall | UDP 9987, TCP 30033, TCP 22. Nothing else is open |
+| Firewall | UDP 9987, TCP 30033, TCP 22, and TCP 80 and 443 for Caddy. Nothing else is open |
 | DNS record | `ts.ghanizadev.com` → static IP (Route 53) |
 | Secret: WebQuery API key | `teamspeak6-server-lightsail-query-admin-api-key` |
 | Secret: MariaDB password | `teamspeak6-server-lightsail-mariadb-password` |
@@ -60,14 +62,18 @@ WebQuery (the HTTP admin API) listens on port 10080, published on the host's `12
 | Path | What it is |
 | --- | --- |
 | `.github/workflows/deploy.yml` | The deploy pipeline |
+| `.github/workflows/security-scan.yml` | Daily CVE scan of the server images |
+| `.github/dependabot.yml` | Update PRs for images, npm packages and actions |
+| `assets/public/` | Banner and host button images (public) |
 | `infra/teamspeak6-lightsail.yaml` | CloudFormation stack |
 | `infra/teamspeak6-deploy-policy.json` | IAM policy for the deploy user |
-| `config/parameters.json` | Stack parameters (zone, bundle, disk size) |
+| `config/parameters.json` | Stack parameters (zone, bundle, disk size, web server kill switch) |
 | `config/teamspeak/tsserver.yaml` | TeamSpeak process settings (ports) |
 | `config/teamspeak/server-settings.yaml` | Server name, groups, channels, clients |
 | `config/teamspeak/*.schema.json` | Schemas for the two YAML files |
 | `deploy/docker-compose.yml` | The containers |
 | `deploy/deploy.sh` | Runs on the host on every deploy |
+| `deploy/web/Caddyfile` | Caddy's configuration |
 | `applier/` | The settings applier (Node.js) |
 | `bot/` | Roadie image (`Dockerfile`, `config.json`, `entrypoint.sh`) |
 | `api/*.http` | Ready-made WebQuery requests for the VS Code REST Client |
@@ -75,7 +81,7 @@ WebQuery (the HTTP admin API) listens on port 10080, published on the host's `12
 
 ## How a deploy works
 
-Any push to `master` that touches `infra/`, `config/`, `deploy/`, `bot/`, `applier/` or the workflow runs **Deploy TeamSpeak 6 to Lightsail**. You can also run it by hand: **Actions → Deploy TeamSpeak 6 to Lightsail → Run workflow**.
+Any push to `master` that touches `infra/`, `config/`, `deploy/`, `bot/`, `applier/`, `assets/public/` or the workflow runs **Deploy TeamSpeak 6 to Lightsail**. You can also run it by hand: **Actions → Deploy TeamSpeak 6 to Lightsail → Run workflow**.
 
 The workflow:
 
@@ -95,7 +101,7 @@ The workflow:
 
 **Rollback.** If TeamSpeak doesn't answer WebQuery within two minutes, `deploy.sh` puts back the previous `.env` (image tags and secrets), starts that again and fails the job.
 
-**Upgrades.** The TeamSpeak image is `latest`, pulled on every deploy. To control upgrades, pin a tag in `deploy/docker-compose.yml`, for example `teamspeaksystems/teamspeak6-server:v6.0.0-beta15` (check the tag exists on Docker Hub first).
+**Upgrades.** The TeamSpeak image is pinned by version and digest in `deploy/docker-compose.yml` (`6.0.0-beta15`), so a deploy never upgrades it by surprise. Dependabot opens a PR when a new version is published, and the daily security scan opens the issue **TeamSpeak: a newer server image is available** when `latest` moves past the pin (in case Dependabot doesn't jump from a beta to a final release). Merge the PR, or change the tag and digest yourself, to upgrade.
 
 ## Common changes, by example
 
@@ -168,6 +174,16 @@ Members of `Normal`, `Moderator`, `Server Admin` and `Roadie` never need the pas
 2. Or tell them the address `ts.ghanizadev.com` and the password.
 
 Once they are in, give them `Normal` (a moderator can do it in the client, or use a privilege key: [step 7](#7-become-server-admin-privilege-key) with the `Normal` group's `sgid`). From then on they connect without the password, so you can change it after each invite.
+
+**Add a banner.** Put the image in `assets/public/` (630x236 fits TeamSpeak 6 best) and point the server at it:
+
+```yaml
+server:
+  host-banner:
+    image-url: "https://ts.ghanizadev.com/assets/banner.png"
+    click-through-url: "https://ghanizadev.com"
+    mode: "keep-aspect"
+```
 
 **Preview without changing anything.** Run the applier in dry-run mode on the host (see [step 5](#5-run-commands-on-the-host)).
 
@@ -399,9 +415,30 @@ YouTube often blocks downloads from cloud addresses ("Sign in to confirm you're 
 
 Windows line endings are fixed on startup. While the secret holds `none`, the bot runs without cookies.
 
+## Public web server and CVE alarm
+
+Caddy serves the files in `assets/public` at `https://ts.ghanizadev.com/assets/<file>`, and nothing else. It gets and renews its Let's Encrypt certificate by itself. Everything in that folder is public.
+
+**How it is locked down.** If Caddy were broken into, the attacker would only reach those images:
+
+- Image pinned by version and digest (`deploy/docker-compose.yml`). Updates come as reviewed PRs.
+- Read-only container, user 10001 (not root), no Linux capabilities, `no-new-privileges`, 128 MB of memory, a quarter of a CPU.
+- Its own Docker network. It can't reach TeamSpeak, MariaDB, WebQuery or the bot, and it gets no secrets.
+- Only `deploy/web` is mounted, read-only. No directory listing, no admin API, GET and HEAD only.
+
+**CVE alarm.** **Security scan (CVE alarm)** runs every day at 06:00 UTC (and on **Actions → Run workflow**). It scans every image the server runs with Trivy. A HIGH or CRITICAL CVE that has a fix, or any fixable CVE in Caddy, opens or updates the issue **Security scan: fixable CVEs in the server images** (label `security`) and fails the run, so GitHub emails you. A clean scan closes the issue. Dependabot opens weekly update PRs for the image tags (TeamSpeak, Caddy, MariaDB), npm packages and actions.
+
+**When the alarm fires:**
+
+1. A fix exists: merge the Dependabot PR (or bump the tag and digest in `deploy/docker-compose.yml`). The deploy rolls it out.
+2. Caddy is affected and there's no fix yet: use the kill switch.
+3. The CVE can't affect us (for example, code Caddy doesn't use for static files): say so on the issue and close it.
+
+**Kill switch.** In `config/parameters.json`, set `PublicWebServer` to `Disabled` and push. The deploy closes ports 80 and 443 and removes the Caddy container. Voice keeps working; only the banner images disappear. Set it back to `Enabled` to turn Caddy on again.
+
 ## Maintenance
 
-**Check health.** `docker compose ps` on the host (all `Up`, MariaDB `healthy`). The `serverinfo` call in [step 5](#5-run-commands-on-the-host) must return `code 0`.
+**Check health.** `docker compose ps` on the host (all `Up`, MariaDB `healthy`; `caddy-init` shows `Exited (0)`, which is normal). The `serverinfo` call in [step 5](#5-run-commands-on-the-host) must return `code 0`.
 
 **Read logs.** `docker compose logs --tail 100 <container>`. Logs are rotated (3 files of 10 MB per container). Host setup logs are in `/var/log/ts6-bootstrap.log`.
 
@@ -456,6 +493,7 @@ Only needed for a new AWS account or a rebuilt environment.
 4. **Deploy.** Run the workflow. A new instance takes a few minutes to install Docker and mount the disk; the workflow waits for it.
 5. **Admin.** Get a Server Admin key ([step 7](#7-become-server-admin-privilege-key)).
 6. **Cookies.** Add the YouTube cookies ([YouTube cookies](#youtube-cookies)).
+7. **Security alerts.** In **Settings → Code security**, turn on Dependabot alerts and Dependabot security updates. On GitHub, open `caddyserver/caddy` and choose **Watch → Custom → Security alerts**, so Caddy advisories reach you the day they are published.
 
 ## Lifecycle: create, update, delete
 
