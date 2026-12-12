@@ -44,6 +44,7 @@ The CloudFormation stack `teamspeak6-server-lightsail` (`infra/teamspeak6-lights
 | Secret: WebQuery API key | `teamspeak6-server-lightsail-query-admin-api-key` |
 | Secret: MariaDB password | `teamspeak6-server-lightsail-mariadb-password` |
 | Secret: server password | `teamspeak6-server-lightsail-server-password` |
+| Secret: serveradmin query password | `teamspeak6-server-lightsail-query-admin-password` |
 | Secret: YouTube cookies | `teamspeak6-server-lightsail-roadie-youtube-cookies` |
 
 All data lives on the data disk:
@@ -57,6 +58,8 @@ All data lives on the data disk:
 
 WebQuery (the HTTP admin API) listens on port 10080, published on the host's `127.0.0.1` only. It is never reachable from the internet. You reach it over SSH.
 
+The SSH query (port 10022) is only for icon uploads, because WebQuery refuses file transfer. It listens on `127.0.0.1` inside the TeamSpeak container and isn't published at all: only the applier, which shares the container's network, reaches it. It logs in as `serveradmin` with the password from Secrets Manager.
+
 ## Repository layout
 
 | Path | What it is |
@@ -65,6 +68,7 @@ WebQuery (the HTTP admin API) listens on port 10080, published on the host's `12
 | `.github/workflows/security-scan.yml` | Daily CVE scan of the server images |
 | `.github/dependabot.yml` | Update PRs for images, npm packages and actions |
 | `assets/public/` | Banner and host button images (public) |
+| `assets/icons/` | Icons the applier uploads into TeamSpeak (`icon-file`) |
 | `infra/teamspeak6-lightsail.yaml` | CloudFormation stack |
 | `infra/teamspeak6-deploy-policy.json` | IAM policy for the deploy user |
 | `config/parameters.json` | Stack parameters (zone, bundle, disk size, web server kill switch) |
@@ -81,7 +85,7 @@ WebQuery (the HTTP admin API) listens on port 10080, published on the host's `12
 
 ## How a deploy works
 
-Any push to `master` that touches `infra/`, `config/`, `deploy/`, `bot/`, `applier/`, `assets/public/` or the workflow runs **Deploy TeamSpeak 6 to Lightsail**. You can also run it by hand: **Actions → Deploy TeamSpeak 6 to Lightsail → Run workflow**.
+Any push to `master` that touches `infra/`, `config/`, `deploy/`, `bot/`, `applier/`, `assets/public/`, `assets/icons/` or the workflow runs **Deploy TeamSpeak 6 to Lightsail**. You can also run it by hand: **Actions → Deploy TeamSpeak 6 to Lightsail → Run workflow**.
 
 The workflow:
 
@@ -174,6 +178,15 @@ Members of `Normal`, `Moderator`, `Server Admin` and `Roadie` never need the pas
 2. Or tell them the address `ts.ghanizadev.com` and the password.
 
 Once they are in, give them `Normal` (a moderator can do it in the client, or use a privilege key: [step 7](#7-become-server-admin-privilege-key) with the `Normal` group's `sgid`). From then on they connect without the password, so you can change it after each invite.
+
+**Change the server icon.** Put a PNG in `assets/icons/` (at most 8 KB; 64x64 works well) and point the server at it:
+
+```yaml
+server:
+  icon-file: "server.png"
+```
+
+The applier uploads it into TeamSpeak's file storage and sets it. An unchanged file isn't uploaded again. If the upload fails, the deploy log shows a warning and the deploy carries on.
 
 **Add a banner.** Put the image in `assets/public/` (630x236 fits TeamSpeak 6 best) and point the server at it:
 
@@ -366,7 +379,7 @@ What the applier does today:
 
 | Section | Behavior |
 | --- | --- |
-| `server` | Sets the listed properties. `password-secret-ref: "env:NAME"` sets the server password from environment variable `NAME` (the deploy fills `TS6_SERVER_PASSWORD` from Secrets Manager). `icon-file` is not applied yet |
+| `server` | Sets the listed properties. `password-secret-ref: "env:NAME"` sets the server password from environment variable `NAME` (the deploy fills `TS6_SERVER_PASSWORD` from Secrets Manager). `icon-file` uploads a PNG from `assets/icons/` and sets it as the server icon |
 | `groups` | Matched by name. Missing groups are created (as a copy of `copy-from`, if given). Listed permissions are added or updated. Unlisted permissions are kept. `grant` is not applied yet |
 | `channels` | The file owns the list. Missing channels are created, changed ones edited, order follows the file. **Permanent and semi-permanent channels not in the file are deleted.** Temporary channels are left alone. An empty list changes nothing. Exactly one channel must be `default: true`. Channel `permissions`, `password-secret-ref` and `icon-file` are not applied yet |
 | `clients` | Matched by unique ID. Added to the listed server groups, never removed. `nickname` and `channel-groups` are not applied yet |
@@ -523,4 +536,6 @@ aws lightsail delete-disk --region sa-east-1 \
 - **`fetch()` can't call port 10080.** It is on the browser blocked-port list, so the applier uses `node:http`.
 - **WebQuery answers are strings.** Even numbers come back as `"6"`, inside `body`.
 - **The IAM managed-policy size limit is 6,144 characters.** Keep `infra/teamspeak6-deploy-policy.json` short.
+- **WebQuery can't transfer files.** `ftinitupload` and the other `ft*` commands answer "command not in api key scope", even with a `manage` key. Icon uploads use the SSH query instead.
+- **An icon is `icon_<CRC32>` in channel 0's file storage.** The server may report the ID as a signed number; compare IDs as unsigned.
 - **Hosting must stay in Brazil.** The server and all its resources stay in `sa-east-1`.

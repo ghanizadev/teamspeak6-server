@@ -66,6 +66,13 @@ services:
       TSSERVER_QUERY_HTTP_IP: 0.0.0.0
       TSSERVER_QUERY_HTTP_ALLOW_GUEST: "0"
       TSSERVER_QUERY_ADMIN_API_KEY: ${TS6_QUERY_API_KEY:?TS6_QUERY_API_KEY is required}
+      # SSH query, for icon uploads only (WebQuery refuses file transfer). It listens on 127.0.0.1
+      # inside this container, so only containers sharing its network (the applier) reach it; no
+      # port is published. serveradmin's password comes from Secrets Manager; empty leaves it as is.
+      TSSERVER_QUERY_SSH_ENABLED: "1"
+      TSSERVER_QUERY_SSH_IP: 127.0.0.1
+      TSSERVER_QUERY_SSH_ALLOW_GUEST: "0"
+      TSSERVER_QUERY_ADMIN_PASSWORD: ${TS6_QUERY_ADMIN_PASSWORD:-}
     volumes:
       - /srv/ts6/tsserver:/var/tsserver
       - ./tsserver.yaml:/etc/ts6/tsserver.yaml:ro
@@ -106,8 +113,12 @@ services:
       TSSERVER_QUERY_ADMIN_API_KEY: ${TS6_QUERY_API_KEY}
       # Resolves `password-secret-ref: env:TS6_SERVER_PASSWORD` in the settings file.
       TS6_SERVER_PASSWORD: ${TS6_SERVER_PASSWORD:-}
+      # Icon files (assets/icons) that the applier uploads into TeamSpeak over the SSH query.
+      TS6_ICONS_DIR: /icons
+      TS6_QUERY_ADMIN_PASSWORD: ${TS6_QUERY_ADMIN_PASSWORD:-}
     volumes:
       - ./server-settings.json:/settings/server-settings.json:ro
+      - ./icons:/icons:ro
     logging: *logging
 
   # Public web server for the banner and host button images (assets/public in the repo), at

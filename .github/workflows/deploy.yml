@@ -14,6 +14,7 @@ on:
       - "bot/**"
       - "applier/**"
       - "assets/public/**"
+      - "assets/icons/**"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
@@ -53,7 +54,7 @@ jobs:
 
       # Fails the build if the settings file is invalid.
       - name: Validate server settings
-        run: node applier/src/prepare.mjs config/teamspeak/server-settings.yaml deploy/server-settings.json
+        run: node applier/src/prepare.mjs --icons assets/icons config/teamspeak/server-settings.yaml deploy/server-settings.json
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6
@@ -142,8 +143,10 @@ jobs:
           HOST="$(output StaticIpAddress)"
           QUERY_KEY="$(secret "$(output QueryApiKeySecretName)")"
           DB_PASSWORD="$(secret "$(output DatabasePasswordSecretName)")"
+          QUERY_ADMIN_PASSWORD="$(secret "$(output QueryAdminPasswordSecretName)")"
           echo "::add-mask::$QUERY_KEY"
           echo "::add-mask::$DB_PASSWORD"
+          echo "::add-mask::$QUERY_ADMIN_PASSWORD"
           # Server password (Secrets Manager). Checked before anything reaches the host: it must be
           # set while the settings file uses password-secret-ref, and fit in a single-quoted .env value.
           TS6_SERVER_PASSWORD="$(secret "$(output ServerPasswordSecretName)")"
@@ -164,6 +167,8 @@ jobs:
           {
             echo "TS6_QUERY_API_KEY=$QUERY_KEY"
             echo "TS6_DB_PASSWORD=$DB_PASSWORD"
+            # Letters and digits only (stack-generated), so it needs no quoting.
+            echo "TS6_QUERY_ADMIN_PASSWORD=$QUERY_ADMIN_PASSWORD"
             echo "ROADIE_IMAGE=${{ steps.roadie.outputs.image }}"
             echo "APPLIER_IMAGE=${{ steps.applier.outputs.image }}"
             # Single-quoted so both Compose and the deploy script's `.` read it literally
@@ -213,7 +218,9 @@ jobs:
         run: |
           aws ecr get-login-password | ssh ts6 docker login --username AWS --password-stdin "$REGISTRY"
           # Public images: a fresh copy each time, so files deleted from the repo disappear too.
-          rm -rf deploy/web/public
+          rm -rf deploy/web/public deploy/icons
           cp -R assets/public deploy/web/public
-          tar czf - -C deploy . | ssh ts6 'rm -rf /srv/ts6/deploy/web/public && tar xzf - -C /srv/ts6/deploy'
+          # Icons for the applier, which uploads them into TeamSpeak.
+          cp -R assets/icons deploy/icons
+          tar czf - -C deploy . | ssh ts6 'rm -rf /srv/ts6/deploy/web/public /srv/ts6/deploy/icons && tar xzf - -C /srv/ts6/deploy'
           ssh ts6 /srv/ts6/deploy/deploy.sh

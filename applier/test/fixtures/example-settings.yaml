@@ -8,7 +8,7 @@ server:
   welcome-message: "Welcome to the server! Please read the community guidelines."
   max-clients: 64
   password-secret-ref: "env:TS6_SERVER_PASSWORD"
-  icon-file: "assets/server-icon.png"
+  icon-file: "server.png"
   codec-encryption-mode: "per-channel"
   default-groups:
     server: "Guests"

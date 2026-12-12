@@ -13,6 +13,7 @@ import { serializeSettings, validateSettings } from "../src/settings.mjs";
 import { loadSettings } from "../src/source.mjs";
 import { createServer } from "node:http";
 import { createWebQuery } from "../src/webquery.mjs";
+import { iconFileProblems } from "../src/icons.mjs";
 
 // A full example exercising every section; the repository file mirrors the live server.
 const settingsPath = fileURLToPath(new URL("./fixtures/example-settings.yaml", import.meta.url));
@@ -482,6 +483,24 @@ test("prepare CLI writes minified JSON, prints its hash, and rejects invalid fil
 
     const bad = spawnSync(process.execPath, [script, fileURLToPath(new URL("../package.json", import.meta.url)), output], { encoding: "utf8" });
     assert.equal(bad.status, 1);
+});
+
+test("prepare CLI checks icon files with --icons", (t) => {
+    const script = fileURLToPath(new URL("../src/prepare.mjs", import.meta.url));
+    const dir = mkdtempSync(join(tmpdir(), "prepare-icons-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const output = join(dir, "settings.json");
+    const icons = fileURLToPath(new URL("./fixtures/icons", import.meta.url));
+    const ok = spawnSync(process.execPath, [script, "--icons", icons, settingsPath, output], { encoding: "utf8" });
+    assert.equal(ok.status, 0, ok.stderr);
+    const missing = spawnSync(process.execPath, [script, "--icons", dir, settingsPath, output], { encoding: "utf8" });
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /server\.png not found in assets\/icons/);
+});
+
+test("the live settings file's icons exist and fit TeamSpeak's limit", () => {
+    const icons = fileURLToPath(new URL("../../assets/icons", import.meta.url));
+    assert.deepEqual(iconFileProblems(parse(readFileSync(liveSettingsPath, "utf8")), icons), []);
 });
 
 test("the default transport reaches WebQuery on port 10080, which fetch() refuses", async (t) => {

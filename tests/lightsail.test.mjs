@@ -52,7 +52,8 @@ test("caddy-init can rerun once Caddy owns its certificate folders", () => {
 
 test("the deploy ships a fresh copy of the public images", () => {
     assert.match(workflow, /cp -R assets\/public deploy\/web\/public/);
-    assert.match(workflow, /rm -rf \/srv\/ts6\/deploy\/web\/public && tar xzf/);
+    assert.match(workflow, /rm -rf \/srv\/ts6\/deploy\/web\/public \/srv\/ts6\/deploy\/icons && tar xzf/);
+    assert.match(workflow, /cp -R assets\/icons deploy\/icons/);
     assert.match(workflow, /"assets\/public\/\*\*"/);
 });
 
@@ -73,6 +74,19 @@ test("every third-party image is pinned by version and digest", () => {
         assert.match(compose, new RegExp(`image: ${name}:[0-9][^@\\s]*@sha256:[0-9a-f]{64}`), name);
     }
     assert.doesNotMatch(compose, /:latest/);
+});
+
+test("the SSH query (icon uploads) stays inside the TeamSpeak container", () => {
+    const teamspeak = compose.split("\n  teamspeak:\n")[1].split("\n\n")[0];
+    assert.match(teamspeak, /TSSERVER_QUERY_SSH_ENABLED: "1"/);
+    assert.match(teamspeak, /TSSERVER_QUERY_SSH_IP: 127\.0\.0\.1/);
+    assert.match(teamspeak, /TSSERVER_QUERY_SSH_ALLOW_GUEST: "0"/);
+    assert.doesNotMatch(compose, /10022:10022/);
+    assert.match(template, /QueryAdminPassword:\n    Type: AWS::SecretsManager::Secret/);
+    assert.match(workflow, /::add-mask::\$QUERY_ADMIN_PASSWORD/);
+    const applier = compose.split("\n  applier:\n")[1];
+    assert.match(applier, /network_mode: service:teamspeak/);
+    assert.match(applier, /\.\/icons:\/icons:ro/);
 });
 
 test("WebQuery is published on host loopback only", () => {
@@ -103,7 +117,7 @@ test("deploys start MariaDB before TeamSpeak", () => {
 test("the workflow never prints secrets and ships the settings as a file", () => {
     assert.match(workflow, /::add-mask::\$QUERY_KEY/);
     assert.match(workflow, /::add-mask::\$DB_PASSWORD/);
-    assert.match(workflow, /prepare\.mjs config\/teamspeak\/server-settings\.yaml deploy\/server-settings\.json/);
+    assert.match(workflow, /prepare\.mjs --icons assets\/icons config\/teamspeak\/server-settings\.yaml deploy\/server-settings\.json/);
     assert.match(workflow, /ssh ts6 \/srv\/ts6\/deploy\/deploy\.sh/);
 });
 

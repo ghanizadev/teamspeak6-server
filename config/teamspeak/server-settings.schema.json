@@ -54,7 +54,7 @@
     "assetFile": {
       "type": "string",
       "minLength": 1,
-      "description": "Path to an image that the applier uploads through TeamSpeak file transfer before assigning its generated icon ID."
+      "description": "PNG under assets/icons (for example \"server.png\"), at most 8192 bytes. The applier uploads it through TeamSpeak file transfer and assigns its icon ID (the file's CRC32)."
     },
     "defaultGroups": {
       "type": "object",

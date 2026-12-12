@@ -6,6 +6,8 @@ import { applyGroups } from "./groups.mjs";
 import { applyChannels } from "./channels.mjs";
 import { applyClients } from "./clients.mjs";
 import { createWebQuery, waitForWebQuery } from "./webquery.mjs";
+import { serverIconChange } from "./icons.mjs";
+import { connectSshQuery } from "./sshquery.mjs";
 
 // Sections handled by later phases.
 const DEFERRED_SECTIONS = ["moderation"];
@@ -15,7 +17,7 @@ const DEFERRED_SECTIONS = ["moderation"];
  * permanent channels that the `channels` block does not list.
  * With `dryRun`, reports the changes without sending them.
  */
-export async function applySettings(settings, client, { dryRun = false, log = console.log, waitOptions, env = process.env } = {}) {
+export async function applySettings(settings, client, { dryRun = false, log = console.log, waitOptions, env = process.env, icons = {} } = {}) {
     // Resolved before anything is changed, so a missing secret stops the run cleanly.
     const passwordRef = settings.server["password-secret-ref"];
     if (passwordRef !== undefined) resolveSecretRef(passwordRef, env);
@@ -36,7 +38,24 @@ export async function applySettings(settings, client, { dryRun = false, log = co
 
     const desired = desiredServerProperties(settings.server, groupIds, log);
     // Only property names are logged, never values, so the password stays out of the deploy log.
-    const changes = { ...changedProperties(desired, current), ...serverPasswordChange(settings.server, current, env) };
+    // Icons come from assets/icons, mounted at TS6_ICONS_DIR. A failed upload is a warning only.
+    const iconOptions = {
+        iconsDir: env.TS6_ICONS_DIR ?? "/icons",
+        dryRun,
+        log,
+        connect: () =>
+            connectSshQuery({
+                port: Number(env.TS6_SSH_QUERY_PORT ?? 10022),
+                password: env.TS6_QUERY_ADMIN_PASSWORD,
+                serverId: Number(env.TS6_VIRTUAL_SERVER_ID ?? 1),
+            }),
+        ...icons,
+    };
+    const changes = {
+        ...changedProperties(desired, current),
+        ...serverPasswordChange(settings.server, current, env),
+        ...(await serverIconChange(settings.server, current, iconOptions)),
+    };
     const names = Object.keys(changes);
 
     if (names.length === 0) {

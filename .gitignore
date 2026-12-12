@@ -8,3 +8,4 @@ deploy/secrets/
 deploy/server-settings.json
 deploy/tsserver.yaml
 deploy/web/public/
+deploy/icons/
