@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { validateSettings } from "./settings.mjs";
 import { loadSettings } from "./source.mjs";
-import { changedProperties, DEFERRED_SERVER_FIELDS, desiredServerProperties } from "./server-props.mjs";
+import { changedProperties, DEFERRED_SERVER_FIELDS, desiredServerProperties, resolveSecretRef, serverPasswordChange } from "./server-props.mjs";
 import { applyGroups } from "./groups.mjs";
 import { applyChannels } from "./channels.mjs";
 import { applyClients } from "./clients.mjs";
@@ -15,7 +15,11 @@ const DEFERRED_SECTIONS = ["moderation"];
  * permanent channels that the `channels` block does not list.
  * With `dryRun`, reports the changes without sending them.
  */
-export async function applySettings(settings, client, { dryRun = false, log = console.log, waitOptions } = {}) {
+export async function applySettings(settings, client, { dryRun = false, log = console.log, waitOptions, env = process.env } = {}) {
+    // Resolved before anything is changed, so a missing secret stops the run cleanly.
+    const passwordRef = settings.server["password-secret-ref"];
+    if (passwordRef !== undefined) resolveSecretRef(passwordRef, env);
+
     const [current] = await waitForWebQuery(client, { log, ...waitOptions });
 
     for (const [field, reason] of Object.entries(DEFERRED_SERVER_FIELDS)) {
@@ -31,7 +35,8 @@ export async function applySettings(settings, client, { dryRun = false, log = co
     const groupIds = { serverGroups: serverGroups.ids, channelGroups: channelGroups.ids };
 
     const desired = desiredServerProperties(settings.server, groupIds, log);
-    const changes = changedProperties(desired, current);
+    // Only property names are logged, never values, so the password stays out of the deploy log.
+    const changes = { ...changedProperties(desired, current), ...serverPasswordChange(settings.server, current, env) };
     const names = Object.keys(changes);
 
     if (names.length === 0) {

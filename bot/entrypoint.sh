@@ -20,6 +20,21 @@ if [ -n "${TSBOT_SERVER_ADDRESS:-}" ]; then
   echo "[roadie-startup] Server address set to $TSBOT_SERVER_ADDRESS"
 fi
 
+# TSBOT_SERVER_PASSWORD (the GitHub secret TS6_SERVER_PASSWORD) is the server password. It goes
+# into the copied config only, never into bot/config.json or the image.
+if [ -n "${TSBOT_SERVER_PASSWORD:-}" ]; then
+  node -e '
+    const fs = require("fs");
+    const file = process.argv[1];
+    const config = JSON.parse(fs.readFileSync(file, "utf8"));
+    config.server.password = process.env.TSBOT_SERVER_PASSWORD;
+    fs.writeFileSync(file, JSON.stringify(config, null, 2), { mode: 0o600 });
+  ' "$TSBOT_DATA/config.json"
+  chmod 600 "$TSBOT_DATA/config.json"
+  echo "[roadie-startup] Server password set"
+fi
+unset TSBOT_SERVER_PASSWORD
+
 # YTDLP_COOKIES (or the file named by YTDLP_COOKIES_FILE) comes from Secrets Manager. yt-dlp needs a Netscape cookies file with
 # Unix line endings; files exported on Windows have CRLF, so strip the CRs.
 # Without real cookies, write an empty cookie file so --cookies still works.

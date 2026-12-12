@@ -8,6 +8,10 @@ server:
   name: "Ghaniza LAN BR"
   welcome-message: "Welcome to Ghaniza LAN BR! This message is managed from server-settings.yaml."
   max-clients: 32
+  # Server password. The value is the GitHub secret TS6_SERVER_PASSWORD (Prod environment); the
+  # deploy fails if it is empty. Removing this line leaves the current password on the server.
+  # Members in Normal, Moderator, Server Admin and Roadie skip it (b_virtualserver_join_ignore_password).
+  password-secret-ref: "env:TS6_SERVER_PASSWORD"
   codec-encryption-mode: "per-channel"
   default-groups:
     server: "Guest"
@@ -53,12 +57,15 @@ groups:
         - { name: "i_group_needed_member_add_power", value: 75 }
         - { name: "i_group_needed_member_remove_power", value: 75 }
         - { name: "i_group_needed_modify_power", value: 75 }
+        - { name: "b_virtualserver_join_ignore_password", value: true }
     # Regular members. Moderators may add people to this group (by hand or with a privilege key)
     # and take it away again.
     - name: "Normal"
       permissions:
         - { name: "i_group_needed_member_add_power", value: 50 }
         - { name: "i_group_needed_member_remove_power", value: 50 }
+        # Members connect without the server password; only newcomers need it once.
+        - { name: "b_virtualserver_join_ignore_password", value: true }
     # Moderators: everything a Normal member has, plus invite, move, mute, poke, kick and bans of
     # up to one day. They cannot edit the server, channels' settings, groups or permissions.
     - name: "Moderator"
@@ -68,6 +75,8 @@ groups:
         - { name: "i_group_needed_member_add_power", value: 75 }
         - { name: "i_group_needed_member_remove_power", value: 75 }
         - { name: "i_group_needed_modify_power", value: 75 }
+        # Listed again: copy-from only applies when the group is first created.
+        - { name: "b_virtualserver_join_ignore_password", value: true }
         # Moderators cannot act on each other; admins (75) can act on moderators.
         - { name: "i_client_needed_move_power", value: 60 }
         - { name: "i_client_needed_kick_from_channel_power", value: 60 }
@@ -148,6 +157,8 @@ groups:
         # Upload its avatar (assets/roadie-avatar.png, about 5 KB) through file transfer.
         - { name: "i_client_max_avatar_filesize", value: 102400 }
         - { name: "i_ft_file_upload_power", value: 75 }
+        # Roadie also gets the password (TS6_SERVER_PASSWORD), in case its group is missing.
+        - { name: "b_virtualserver_join_ignore_password", value: true }
   channel:
     - name: "Guest"
       permissions: []

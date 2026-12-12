@@ -53,7 +53,7 @@ test("deploys start MariaDB before TeamSpeak", () => {
 test("the workflow never prints secrets and ships the settings as a file", () => {
     assert.match(workflow, /::add-mask::\$QUERY_KEY/);
     assert.match(workflow, /::add-mask::\$DB_PASSWORD/);
-    assert.match(workflow, /prepare\.mjs config\/teamspeak\/server-settings\.yaml deploy\/server-settings\.json/);
+    assert.match(workflow, /prepare\.mjs --check-secrets config\/teamspeak\/server-settings\.yaml deploy\/server-settings\.json/);
     assert.match(workflow, /ssh ts6 \/srv\/ts6\/deploy\/deploy\.sh/);
 });
 
@@ -72,4 +72,13 @@ test("the bot reaches the server on loopback and the deploy checks that it joine
 test("a new cookies value restarts the bot", () => {
     assert.match(workflow, /ROADIE_COOKIES_SHA=\$\(sha256sum deploy\/secrets\/youtube-cookies\.txt/);
     assert.match(compose, /YTDLP_COOKIES_SHA: \$\{ROADIE_COOKIES_SHA:-\}/);
+});
+
+test("the server password comes from a GitHub secret and reaches the applier and Roadie", () => {
+    assert.match(workflow, /TS6_SERVER_PASSWORD: \$\{\{ secrets\.TS6_SERVER_PASSWORD \}\}/);
+    assert.match(workflow, /echo "TS6_SERVER_PASSWORD='\$\{TS6_SERVER_PASSWORD\}'"/);
+    const applier = compose.split("  applier:\n")[1];
+    assert.match(applier, /TS6_SERVER_PASSWORD: \$\{TS6_SERVER_PASSWORD:-\}/);
+    const roadie = compose.split("  roadie:\n")[1].split("\n\n")[0];
+    assert.match(roadie, /TSBOT_SERVER_PASSWORD: \$\{TS6_SERVER_PASSWORD:-\}/);
 });

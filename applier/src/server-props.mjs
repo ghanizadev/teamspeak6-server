@@ -1,6 +1,7 @@
 // Maps the `server` block of server-settings.yaml to TeamSpeak virtualserver_* properties.
 // Property names follow the schema descriptions (TeamSpeak 3 ServerQuery names). serverinfo on a
 // live TeamSpeak 6 server returns them unchanged; serveredit accepting each one is not yet verified.
+import { createHash } from "node:crypto";
 
 // "Unlimited" as the server reports it (checked on a live 6.0.0-beta15 server): bandwidth
 // limits use the largest unsigned 64-bit value, transfer quotas the largest unsigned 32-bit value.
@@ -55,7 +56,6 @@ const DEFAULT_GROUPS = [
 
 // Fields of the server block that this phase reads but does not apply yet.
 export const DEFERRED_SERVER_FIELDS = {
-    "password-secret-ref": "secret references are not resolved yet",
     "icon-file": "icon uploads through file transfer are not implemented yet",
 };
 
@@ -93,4 +93,34 @@ export function changedProperties(desired, current) {
         }
     }
     return changes;
+}
+
+/**
+ * Resolves a secret reference. Only `env:NAME` exists: the value of environment variable NAME,
+ * which the deploy fills from a GitHub secret. Throws when the variable is unset or empty, so a
+ * missing secret fails the deploy instead of silently leaving the server open.
+ */
+export function resolveSecretRef(ref, env = process.env) {
+    const match = /^env:([A-Za-z_][A-Za-z0-9_]*)$/.exec(ref);
+    if (!match) throw new Error(`Unsupported secret reference "${ref}" (expected env:NAME)`);
+    const value = env[match[1]];
+    if (value === undefined || value === "") {
+        throw new Error(`Secret reference ${ref} is empty: set ${match[1]} (a GitHub secret in the Prod environment)`);
+    }
+    return value;
+}
+
+/**
+ * The server password change, or {} when the file sets no password or the server already has it.
+ * Removing `password-secret-ref` from the file leaves the current password in place.
+ * TeamSpeak keeps only a hash (base64 of SHA-1), so the current value is compared with both forms.
+ */
+export function serverPasswordChange(server, current, env = process.env) {
+    const ref = server["password-secret-ref"];
+    if (ref === undefined) return {};
+    const password = resolveSecretRef(ref, env);
+    const hashed = createHash("sha1").update(password, "utf8").digest("base64");
+    const existing = current?.virtualserver_password;
+    if (existing === password || existing === hashed) return {};
+    return { virtualserver_password: password };
 }

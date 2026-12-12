@@ -150,6 +150,24 @@ clients:
 
 The person must have connected to the server once. Until then, the applier skips them.
 
+**Set or change the server password.** The password is the GitHub secret `TS6_SERVER_PASSWORD` in the repository's `Prod` environment (**Settings → Environments → Prod → Environment secrets**). The settings file only points at it:
+
+```yaml
+server:
+  password-secret-ref: "env:TS6_SERVER_PASSWORD"
+```
+
+To change the password, update the secret and run the deploy workflow (**Actions → Deploy → Run workflow**). People already connected stay connected. Roadie gets the same password automatically. The deploy fails if the secret is empty or contains a single quote or a line break. Removing the line from the file leaves the current password on the server.
+
+Members of `Normal`, `Moderator`, `Server Admin` and `Roadie` never need the password (`b_virtualserver_join_ignore_password`). Only people still in `Guest` type it.
+
+**Invite someone new.** A new person has no group yet, so they need the password the first time. Nothing in TeamSpeak lets an unknown identity skip it. Two ways:
+
+1. Send a link that carries the password, so they don't type it: `https://tmspk.gg/s/ts.ghanizadev.com?password=<password>`. Encode special characters in the password (a space is `%20`, `&` is `%26`).
+2. Or tell them the address `ts.ghanizadev.com` and the password.
+
+Once they are in, give them `Normal` (a moderator can do it in the client, or use a privilege key: [step 7](#7-become-server-admin-privilege-key) with the `Normal` group's `sgid`). From then on they connect without the password, so you can change it after each invite.
+
 **Preview without changing anything.** Run the applier in dry-run mode on the host (see [step 5](#5-run-commands-on-the-host)).
 
 **Check the file locally before pushing:**
@@ -331,7 +349,7 @@ What the applier does today:
 
 | Section | Behavior |
 | --- | --- |
-| `server` | Sets the listed properties. `password-secret-ref` and `icon-file` are not applied yet |
+| `server` | Sets the listed properties. `password-secret-ref: "env:NAME"` sets the server password from environment variable `NAME` (the deploy fills `TS6_SERVER_PASSWORD` from the GitHub secret). `icon-file` is not applied yet |
 | `groups` | Matched by name. Missing groups are created (as a copy of `copy-from`, if given). Listed permissions are added or updated. Unlisted permissions are kept. `grant` is not applied yet |
 | `channels` | The file owns the list. Missing channels are created, changed ones edited, order follows the file. **Permanent and semi-permanent channels not in the file are deleted.** Temporary channels are left alone. An empty list changes nothing. Exactly one channel must be `default: true`. Channel `permissions`, `password-secret-ref` and `icon-file` are not applied yet |
 | `clients` | Matched by unique ID. Added to the listed server groups, never removed. `nickname` and `channel-groups` are not applied yet |
@@ -342,7 +360,7 @@ Rules to remember:
 - Built-in group names must match exactly: `Guest`, `Normal`, `Server Admin`, `Channel Admin`. A different spelling creates a new group.
 - A client in any server group loses the default `Guest` group. That is why bot groups start with `copy-from: "Guest"`.
 - `Lobby` has `needed-talk-power: 1000`, so nobody speaks there; text chat still works.
-- Keep passwords and keys out of this file. It is public in the repository.
+- Keep passwords and keys out of this file. It is public in the repository. Use `password-secret-ref` for the server password.
 
 `config/teamspeak/tsserver.yaml` holds the TeamSpeak process settings (ports). The database settings come from environment variables in `deploy/docker-compose.yml`; don't add a `database` section to the file.
 
@@ -437,6 +455,7 @@ Only needed for a new AWS account or a rebuilt environment.
 4. **Deploy.** Run the workflow. A new instance takes a few minutes to install Docker and mount the disk; the workflow waits for it.
 5. **Admin.** Get a Server Admin key ([step 7](#7-become-server-admin-privilege-key)).
 6. **Cookies.** Add the YouTube cookies ([YouTube cookies](#youtube-cookies)).
+7. **Server password.** Add the secret `TS6_SERVER_PASSWORD` to the `Prod` environment ([details](#common-changes-by-example)). The deploy fails without it while `password-secret-ref` is in the settings file.
 
 ## Lifecycle: create, update, delete
 

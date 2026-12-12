@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { applySettings } from "../src/apply.mjs";
-import { changedProperties, desiredServerProperties, UNLIMITED } from "../src/server-props.mjs";
+import { changedProperties, desiredServerProperties, resolveSecretRef, serverPasswordChange, UNLIMITED } from "../src/server-props.mjs";
 import { serializeSettings, validateSettings } from "../src/settings.mjs";
 import { loadSettings } from "../src/source.mjs";
 import { createServer } from "node:http";
@@ -18,6 +19,8 @@ const settingsPath = fileURLToPath(new URL("./fixtures/example-settings.yaml", i
 const repoSettings = () => parse(readFileSync(settingsPath, "utf8"));
 const liveSettingsPath = fileURLToPath(new URL("../../config/teamspeak/server-settings.yaml", import.meta.url));
 const noGroups = { serverGroups: new Map(), channelGroups: new Map() };
+// The example file reads the server password from env:TS6_SERVER_PASSWORD, as the deploy does.
+process.env.TS6_SERVER_PASSWORD ??= "fixture-password";
 
 /**
  * A stateful fake WebQuery. `state` holds server info and groups; `overrides` maps command
@@ -162,7 +165,7 @@ test("server block maps to virtualserver properties", () => {
     assert.equal(properties.virtualserver_weblist_enabled, 0);
     assert.equal(properties.virtualserver_log_query, 0);
     assert.equal(properties.virtualserver_log_client, 1);
-    assert.equal(properties.virtualserver_password, undefined, "secrets are never sent in phase 1");
+    assert.equal(properties.virtualserver_password, undefined, "the password is handled by serverPasswordChange");
 });
 
 test("default groups resolve by name and are skipped with a warning when missing", () => {
@@ -176,6 +179,36 @@ test("default groups resolve by name and are skipped with a warning when missing
     assert.equal(properties.virtualserver_default_channel_group, 4);
     assert.equal(properties.virtualserver_default_channel_admin_group, undefined);
     assert.match(warnings.join("\n"), /Channel Operators/);
+});
+
+test("server password comes from env:NAME and is sent only when it differs", () => {
+    const server = { "password-secret-ref": "env:TS_PW" };
+    const env = { TS_PW: "s3cret pass$" };
+    assert.deepEqual(serverPasswordChange(server, {}, env), { virtualserver_password: "s3cret pass$" });
+    // TeamSpeak stores base64(SHA-1(password)).
+    const hashed = "uVcRPV1t9BKdC+Cv5/dzKZdo3LM=";
+    assert.equal(createHash("sha1").update("s3cret pass$").digest("base64"), hashed);
+    assert.deepEqual(serverPasswordChange(server, { virtualserver_password: hashed }, env), {});
+    assert.deepEqual(serverPasswordChange(server, { virtualserver_password: "old-hash" }, env), { virtualserver_password: "s3cret pass$" });
+    assert.deepEqual(serverPasswordChange({}, {}, env), {}, "no reference leaves the password alone");
+    assert.throws(() => resolveSecretRef("env:TS_PW", {}), /set TS_PW/);
+    assert.throws(() => resolveSecretRef("env:TS_PW", { TS_PW: "" }), /set TS_PW/);
+    assert.throws(() => resolveSecretRef("secret://x", env), /expected env:NAME/);
+});
+
+test("a missing password secret stops the apply before anything changes", async () => {
+    const fake = fakeWebQuery({ info: { virtualserver_name: "Old name" } });
+    await assert.rejects(applySettings(repoSettings(), fake.client, { log: () => {}, env: {} }), /TS6_SERVER_PASSWORD/);
+    assert.equal(fake.commands("serveredit").length, 0);
+});
+
+test("the password goes out in serveredit but never in the log", async () => {
+    const fake = fakeWebQuery({ info: { virtualserver_name: "Example Community Server" } });
+    const lines = [];
+    await applySettings(repoSettings(), fake.client, { log: (line) => lines.push(line), env: { TS6_SERVER_PASSWORD: "hunter2-secret" } });
+    assert.equal(fake.commands("serveredit")[0].body.virtualserver_password, "hunter2-secret");
+    assert.ok(lines.some((line) => line.includes("virtualserver_password")));
+    assert.ok(!lines.join("\n").includes("hunter2-secret"));
 });
 
 test("only changed properties are sent", () => {

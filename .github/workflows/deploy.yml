@@ -51,8 +51,18 @@ jobs:
           node --test tests/*.test.mjs
 
       # Fails the build if the settings file is invalid.
+      # Also fails if the file asks for a server password and the TS6_SERVER_PASSWORD secret is empty.
       - name: Validate server settings
-        run: node applier/src/prepare.mjs config/teamspeak/server-settings.yaml deploy/server-settings.json
+        env:
+          TS6_SERVER_PASSWORD: ${{ secrets.TS6_SERVER_PASSWORD }}
+        run: |
+          case "$TS6_SERVER_PASSWORD" in
+            *"'"*|*$'\n'*|*$'\r'*)
+              echo "::error::TS6_SERVER_PASSWORD must not contain single quotes or line breaks."
+              exit 1
+              ;;
+          esac
+          node applier/src/prepare.mjs --check-secrets config/teamspeak/server-settings.yaml deploy/server-settings.json
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -130,6 +140,8 @@ jobs:
 
       - name: Read stack outputs and secrets
         id: stack
+        env:
+          TS6_SERVER_PASSWORD: ${{ secrets.TS6_SERVER_PASSWORD }}
         run: |
           output() {
             aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
@@ -151,6 +163,10 @@ jobs:
             echo "TS6_DB_PASSWORD=$DB_PASSWORD"
             echo "ROADIE_IMAGE=${{ steps.roadie.outputs.image }}"
             echo "APPLIER_IMAGE=${{ steps.applier.outputs.image }}"
+            # Single-quoted so both Compose and the deploy script's `.` read it literally
+            # (the validate step rejects single quotes). The applier sets it on the server and
+            # Roadie connects with it.
+            echo "TS6_SERVER_PASSWORD='${TS6_SERVER_PASSWORD}'"
             # Compose recreates the bot only when its settings change, so a new cookies value has to show up in them.
             echo "ROADIE_COOKIES_SHA=$(sha256sum deploy/secrets/youtube-cookies.txt | cut -c1-16)"
           } > deploy/.env.next
