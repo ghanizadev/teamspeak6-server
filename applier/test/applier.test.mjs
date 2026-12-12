@@ -343,6 +343,22 @@ test("an empty channels list never deletes, and a dry run only reports", async (
     assert.match(log.join("\n"), /Would delete channel "Default Channel"/);
 });
 
+test("codec and quality are set on existing channels and left alone once they match", async () => {
+    const fake = fakeWebQuery({
+        info: { virtualserver_name: "Same" },
+        channels: [{ cid: 1, channel_name: "Lobby", channel_flag_default: 1, channel_needed_talk_power: 1000, channel_codec: 4, channel_codec_quality: 6 }],
+    });
+    const settings = { ...lobbySettings(), channels: [{ name: "Lobby", type: "permanent", default: true, "needed-talk-power": 1000, codec: "opus-voice", "codec-quality": 10 }] };
+    const log = [];
+    await applySettings(settings, fake.client, { log: (m) => log.push(m) });
+    assert.deepEqual(fake.commands("channeledit").map((c) => c.body), [{ cid: 1, channel_codec_quality: 10 }]);
+    assert.match(log.join("\n"), /Changing channel_codec_quality on channel "Lobby"/);
+
+    const callsAfterFirstRun = fake.calls.length;
+    await applySettings(settings, fake.client, { log: () => {} });
+    assert.deepEqual(fake.calls.slice(callsAfterFirstRun).filter((c) => /edit/.test(c.command)), []);
+});
+
 test("validation requires exactly one permanent default channel", () => {
     const settings = lobbySettings();
     settings.channels[0].default = false;
