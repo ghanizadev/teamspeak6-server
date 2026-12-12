@@ -14,9 +14,14 @@ RUN git clone --depth 1 --branch "${ROADIE_VERSION}" https://github.com/knkwebse
 
 FROM node:22-bookworm-slim
 ARG YTDLP_VERSION=2026.12.06
+# Security fixes for the base image's packages, then the runtime needs. npm, npx and corepack are
+# removed: the bot never uses them, and their bundled packages carry most of the scanner's findings.
 RUN apt-get update \
+ && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 # yt-dlp lives in a folder the node user owns, so the bot's !ytupdate command can update it.
 RUN mkdir -p /opt/yt-dlp \
  && curl -fsSL -o /opt/yt-dlp/yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp_linux" \
