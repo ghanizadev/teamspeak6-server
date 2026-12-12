@@ -12,17 +12,18 @@ Connect with `ts.ghanizadev.com` (voice UDP 9987, file transfer TCP 30033). Bann
 4. [Common changes, by example](#common-changes-by-example)
 5. [Administrative access, step by step](#administrative-access-step-by-step)
 6. [Server settings file](#server-settings-file)
-7. [Music bot (Roadie)](#music-bot-roadie)
-8. [Public web server and CVE alarm](#public-web-server-and-cve-alarm)
-9. [Maintenance](#maintenance)
-10. [Backups and recovery](#backups-and-recovery)
-11. [First-time setup](#first-time-setup)
-12. [Lifecycle: create, update, delete](#lifecycle-create-update-delete)
-13. [Known issues and lessons learned](#known-issues-and-lessons-learned)
+7. [AFK mover](#afk-mover)
+8. [Music bot (Roadie)](#music-bot-roadie)
+9. [Public web server and CVE alarm](#public-web-server-and-cve-alarm)
+10. [Maintenance](#maintenance)
+11. [Backups and recovery](#backups-and-recovery)
+12. [First-time setup](#first-time-setup)
+13. [Lifecycle: create, update, delete](#lifecycle-create-update-delete)
+14. [Known issues and lessons learned](#known-issues-and-lessons-learned)
 
 ## What runs where
 
-One Lightsail instance (Ubuntu 24.04, 2 GB RAM, bundle `small_3_1`) runs five containers with Docker Compose:
+One Lightsail instance (Ubuntu 24.04, 2 GB RAM, bundle `small_3_1`) runs six containers with Docker Compose:
 
 | Container | What it does |
 | --- | --- |
@@ -30,6 +31,7 @@ One Lightsail instance (Ubuntu 24.04, 2 GB RAM, bundle `small_3_1`) runs five co
 | `mariadb` | The server's database (MariaDB 11.4) |
 | `roadie` | The music bot. Joins the server as a normal client |
 | `applier` | Applies `server-settings.yaml` through WebQuery. Runs once per deploy, then exits |
+| `afk-mover` | Moves idle, away or muted people to the `AFK` channel through WebQuery. Not a client, so it is invisible on the server. See [AFK mover](#afk-mover) |
 | `caddy` | Public web server for the banner images in `assets/public`. Locked down, see [Public web server and CVE alarm](#public-web-server-and-cve-alarm) |
 
 The CloudFormation stack `teamspeak6-server-lightsail` (`infra/teamspeak6-lightsail.yaml`) creates:
@@ -384,6 +386,7 @@ What the applier does today:
 | `channels` | The file owns the list. Missing channels are created, changed ones edited, order follows the file. **Permanent and semi-permanent channels not in the file are deleted.** Temporary channels are left alone. An empty list changes nothing. Exactly one channel must be `default: true`. Channel `permissions`, `password-secret-ref` and `icon-file` are not applied yet |
 | `clients` | Matched by unique ID. Added to the listed server groups, never removed. `nickname` and `channel-groups` are not applied yet |
 | `moderation` | Validated, not applied yet |
+| `afk` | Not applied by the applier. Read by the AFK mover, see [AFK mover](#afk-mover) |
 
 Rules to remember:
 
@@ -393,6 +396,25 @@ Rules to remember:
 - Keep passwords and keys out of this file. It is public in the repository. Use `password-secret-ref` for the server password.
 
 `config/teamspeak/tsserver.yaml` holds the TeamSpeak process settings (ports). The database settings come from environment variables in `deploy/docker-compose.yml`; don't add a `database` section to the file.
+
+## AFK mover
+
+The `afk-mover` container moves people who are away into the `AFK` channel, and back to their room when they return. It uses the applier's image and talks to the server through WebQuery with the API key, so it never shows up as a client. It checks every 30 seconds and uses about 50 MB of memory (capped at 128 MB).
+
+The rules live in the `afk` block of `config/teamspeak/server-settings.yaml`. Each one is in minutes, and `0` turns it off:
+
+| Setting | Moves someone when |
+| --- | --- |
+| `idle-minutes` | They haven't talked or typed for this long |
+| `away-minutes` | Their away status has been on this long |
+| `sound-muted-minutes` | Their speakers or headphones have been muted (or switched off) this long |
+| `mic-muted-minutes` | Their microphone has been muted this long. Off by default, since many people mute just to listen |
+
+With `move-back: true`, someone the mover put in AFK goes back to their old room as soon as they talk, clear away and unmute their sound. People who walk into AFK themselves stay there. Members of `exempt-server-groups` (Roadie) and people in `exempt-channels` are never moved. `message` is sent privately when someone is moved. Set `enabled: false` to switch the mover off.
+
+To change a rule, edit the file and open a PR. The deploy recreates the mover so it reads the new file. Its log: `docker compose logs afk-mover` on the host.
+
+The `AFK` channel itself is listed under `channels` like any other room; renaming it means changing `afk.channel` too (validation catches a mismatch).
 
 ## Music bot (Roadie)
 

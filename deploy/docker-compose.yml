@@ -126,6 +126,31 @@ services:
       - applier-state:/state
     logging: *logging
 
+  # AFK mover: moves idle, away or muted people into the AFK channel (rules in the `afk` block of
+  # server-settings.yaml). Same image as the applier, different entry point. It works through
+  # WebQuery with the API key, so it never appears as a client on the server. The deploy recreates
+  # it after each settings change, so it reads the new file.
+  afk-mover:
+    image: ${APPLIER_IMAGE:?APPLIER_IMAGE is required}
+    restart: unless-stopped
+    network_mode: service:teamspeak
+    depends_on:
+      - teamspeak
+    entrypoint: ["node", "--max-old-space-size=48", "src/afk.mjs"]
+    environment:
+      TS6_SETTINGS_FILE: /settings/server-settings.json
+      TS6_WEBQUERY_URL: http://127.0.0.1:10080
+      TSSERVER_QUERY_ADMIN_API_KEY: ${TS6_QUERY_API_KEY}
+    volumes:
+      - ./server-settings.json:/settings/server-settings.json:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 50
+    logging: *logging
+
   # Public web server for the banner and host button images (assets/public in the repo), at
   # https://<TS6_ASSETS_DOMAIN>/assets/. It is reachable from the internet, so it is locked down:
   # pinned image, read-only, not root, no Linux capabilities, own network, no secrets, and only the
