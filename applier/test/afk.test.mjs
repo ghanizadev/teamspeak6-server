@@ -37,7 +37,7 @@ test("moves a client idle past idle-minutes, and not before", () => {
     assert.deepEqual(plan([row({ client_idle_time: String(29 * MIN) })], state, 0).moves, []);
     const { moves } = plan([row({ client_idle_time: String(30 * MIN) })], state, 1);
     assert.deepEqual(moves, [{ clid: 5, cid: 9, nickname: "Ana", reason: "idle", back: false }]);
-    assert.equal(state.movedFrom.get(5), 2);
+    assert.equal(state.movedFrom.get(5).cid, 2);
 });
 
 test("away and sound-muted count from when the mover first saw them", () => {
@@ -82,15 +82,39 @@ test("never moves bots, query clients, exempt channels or people already in AFK"
     assert.deepEqual(plan([row({ client_idle_time: idle })], newState(), 0, exempt).moves, []);
 });
 
-test("moves a returning client back to where it came from", () => {
+test("someone moved for being idle goes back once they do something", () => {
     const state = newState();
     plan([row({ client_idle_time: String(31 * MIN) })], state, 0);
     // Still idle in AFK: stays.
     assert.deepEqual(plan([row({ cid: "9", client_idle_time: String(32 * MIN) })], state, MIN).moves, []);
-    // Talked: goes back.
-    const { moves } = plan([row({ cid: "9", client_idle_time: "1000" })], state, 2 * MIN);
+    // Idle time went down (they typed or talked): goes back.
+    const { moves } = plan([row({ cid: "9", client_idle_time: String(5 * MIN) })], state, 2 * MIN);
     assert.deepEqual(moves, [{ clid: 5, cid: 2, nickname: "Ana", reason: "back", back: true }]);
     assert.equal(state.movedFrom.has(5), false);
+
+    // Talking right at the check counts too.
+    const talking = newState();
+    plan([row({ client_idle_time: String(31 * MIN) })], talking, 0);
+    assert.equal(plan([row({ cid: "9", client_idle_time: String(32 * MIN), client_flag_talking: "1" })], talking, MIN).moves[0].back, true);
+});
+
+test("someone moved for muted sound goes back on unmuting, even with a high idle time", () => {
+    const state = newState();
+    plan([row({ client_output_muted: "1" })], state, 0);
+    assert.equal(plan([row({ client_output_muted: "1" })], state, 15 * MIN).moves[0].reason, "sound muted");
+    // Still muted in AFK: stays.
+    assert.deepEqual(plan([row({ cid: "9", client_output_muted: "1", client_idle_time: String(16 * MIN) })], state, 16 * MIN).moves, []);
+    // Unmuted, still quiet: back.
+    const { moves } = plan([row({ cid: "9", client_idle_time: String(17 * MIN) })], state, 17 * MIN);
+    assert.deepEqual(moves, [{ clid: 5, cid: 2, nickname: "Ana", reason: "back", back: true }]);
+});
+
+test("someone moved for being away stays while away, and goes back when it is cleared", () => {
+    const state = newState();
+    plan([row({ client_away: "1" })], state, 0);
+    plan([row({ client_away: "1" })], state, 10 * MIN);
+    assert.deepEqual(plan([row({ cid: "9", client_away: "1" })], state, 11 * MIN).moves, []);
+    assert.equal(plan([row({ cid: "9" })], state, 12 * MIN).moves[0].back, true);
 });
 
 test("does not move back people who went to AFK on their own, or when move-back is off", () => {
