@@ -211,6 +211,9 @@ clients:
   - identity: "dkSZSqD4XYuZIDWI/CikwQpsRIsH2i1uevOwmNZn2s4="
     server-groups:
       - "Roadie"
+  - identity: "oemBnLxheh9OAQLvIQHQmWHKhd2KeRctcWkdOJ1JBhE="
+    server-groups:
+      - "Moderator"
 
 # AFK mover (the afk-mover container). It works through WebQuery, so it never shows up as a client
 # on the server. Each rule is in minutes; 0 turns that rule off. Changes here take effect on the
