@@ -196,13 +196,13 @@ channels:
     type: "permanent"
     codec: "opus-voice"
     codec-quality: 10
-  # Where the AFK mover (see `afk` below) puts idle people. Talking is allowed, so speaking up
-  # here is enough to be moved back.
+  # Where the AFK mover (see `afk` below) puts idle people. Nobody is moved back
+  # automatically; people return to a room by joining it.
   - name: "AFK"
     type: "permanent"
     codec: "opus-voice"
     codec-quality: 10
-    description: "Sala AFK. Fale, tire o status de ausente ou ligue o som para voltar à sua sala."
+    description: "Sala AFK. Quando voltar, tire o status de ausente, ligue o som e entre de novo na sua sala."
 
 # Roadie's unique ID. It comes from the bot's identity, saved on the data disk in
 # /srv/ts6/roadie/identity.json; if that file is lost the bot gets a new ID, which the deploy log
@@ -229,9 +229,10 @@ afk:
   sound-muted-minutes: 15
   # Microphone muted for this long. Off: many people mute the mic just to listen.
   mic-muted-minutes: 0
-  # Send people back to the room they came from once they talk, clear away or unmute the sound.
-  move-back: true
-  message: "Você foi movido para a sala AFK por inatividade. Fale, tire o status de ausente ou ligue o som para voltar à sua sala."
+  # Off: people stay in AFK until they join a room themselves. On would send them back to the room
+  # they came from once they talk, clear away or unmute the sound.
+  move-back: false
+  message: "Você foi movido para a sala AFK por inatividade. Quando voltar, tire o status de ausente, ligue o som e entre de novo na sua sala."
   check-seconds: 10
   # Bots are never moved.
   exempt-server-groups:
